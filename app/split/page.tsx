@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AuthGate } from "@/components/auth-gate";
-import { KINDS, Kind, PEOPLE, Person, SplitReport } from "@/lib/split";
+import { CATEGORIES, KINDS, Kind, PEOPLE, Person, SplitReport } from "@/lib/split";
 import { RefreshCw } from "lucide-react";
 
 // Same numbers the bots send as a picture (`dt split card`). Entries are never edited: a wrong one is voided and stays visible.
@@ -83,7 +83,7 @@ function SplitContent() {
               )}
               {form.kind === "advance" && (
                 <select className={input} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
-                  {["进货", "运费", "快递", "广告", "其他"].map((c) => <option key={c}>{c}</option>)}
+                  {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
                 </select>
               )}
               <input className={`${input} w-28`} placeholder="纽币 $" inputMode="decimal" value={form.nzd} onChange={(e) => setForm({ ...form, nzd: e.target.value })} />

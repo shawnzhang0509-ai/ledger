@@ -25,6 +25,17 @@ export async function cnyPerNzdOn(day: string): Promise<number | null> {
   }
 }
 
+// USD per NZD on a bill's day (ECB reference rate), for bills charged in US dollars (AI, servers).
+export async function usdPerNzdOn(day: string): Promise<number | null> {
+  try {
+    const r = await fetch(`https://api.frankfurter.dev/v1/${day.slice(0, 10)}?base=NZD&symbols=USD`, { next: { revalidate: 86400 } });
+    const usd = (await r.json())?.rates?.USD;
+    return usd ? Math.round(usd * 10000) / 10000 : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function loadProducts(): Promise<Product[]> {
   const res = await fetch("https://www.driftae.com/products.json", { next: { revalidate: 600 } });
   if (!res.ok) throw new Error("CATALOGUE_UNAVAILABLE");
