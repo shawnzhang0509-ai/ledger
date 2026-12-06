@@ -132,6 +132,6 @@ export function withOpex(report: BooksReport, rows: SplitEntry[] | null): BooksR
     m.opexBy[e.category!] = r2((m.opexBy[e.category!] ?? 0) + e.nzd);
     months.set(key, m);
   }
-  return { ...report, months: [...months.values()].map((m) => ({ ...m, net: r2(m.completeGp - (m.opex ?? 0)) }))
+  return { ...report, months: Array.from(months.values()).map((m) => ({ ...m, net: r2(m.completeGp - (m.opex ?? 0)) }))
     .sort((a, b) => b.month.localeCompare(a.month)) };
 }
