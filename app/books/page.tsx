@@ -112,18 +112,25 @@ function BooksContent() {
           <p className="text-xs text-slate-500 mt-3">毛利 = 售价 + 运费收入 − 进货 − 空运 − 快递 − Trade Me 费。空格 = 还没填；缺成本的单不算进上面的毛利。</p>
         </Box>
 
-        <Box title="按月">
-          <table className="w-full text-sm">
-            <thead><tr className="text-left text-slate-500 border-b">{["月份", "单数", "销售额", "算清的单", "算清的毛利"].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
+        <Box title="按月（净利润 = 算清的毛利 − 运营费用）">
+          <div className="overflow-x-auto -mx-4 px-4">
+          <table className="w-full text-sm whitespace-nowrap">
+            <thead><tr className="text-left text-slate-500 border-b">{["月份", "单数", "销售额", "算清的单", "算清的毛利", "运营费用", "净利润"].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}</tr></thead>
             <tbody>
               {b.months.map((m) => (
                 <tr key={m.month} className="border-b last:border-0">
                   <td className="py-2 pr-4">{m.month}</td><td className="pr-4">{m.orders}</td><td className="pr-4">{money(m.revenue)}</td>
                   <td className="pr-4">{m.complete}/{m.orders}</td><td className="pr-4">{m.complete ? money(m.completeGp) : "—"}</td>
+                  <td className="pr-4" title={Object.entries(m.opexBy).map(([k, v]) => `${k} ${money(v)}`).join("、")}>
+                    {m.opex == null ? "—" : m.opex ? <span className="text-rose-600">{money(-m.opex)}</span> : "$0.00"}
+                    {Object.keys(m.opexBy).length > 0 && <span className="block text-xs text-slate-500">{Object.entries(m.opexBy).map(([k, v]) => `${k} ${money(v)}`).join(" · ")}</span>}</td>
+                  <td className={`pr-4 font-semibold ${m.net != null && m.net < 0 ? "text-rose-600" : "text-emerald-700"}`}>{m.net == null ? "—" : money(m.net)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
+          <p className="text-xs text-slate-500 mt-3">运营费用 = 分账里记的 AI、服务器、软件、广告、其他垫付（大模型、百炼、服务器账单都在这里）。截图发给机器人就能记。</p>
         </Box>
       </div>
     </div>

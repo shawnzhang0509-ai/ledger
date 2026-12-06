@@ -6,6 +6,11 @@ export const SALES_ACCOUNT: Person = "wife";
 export const KINDS = { capital: "出资", advance: "垫付", transfer: "转账" } as const;
 export type Kind = keyof typeof KINDS;
 export const COST_CATEGORIES = ["进货", "运费", "快递"];   // what the books count as a sale's costs
+// Running the business, not one car (owner 2026-12-06: 大模型、百炼 token、服务器 all count, all Driftae's): a 垫付 in one
+// of these is a 运营费用, taken off the month's 毛利 to give 净利润.
+export const OPEX_CATEGORIES = ["AI", "服务器", "软件", "广告", "其他"];
+export const CATEGORIES = [...COST_CATEGORIES, ...OPEX_CATEGORIES];
+export const isOpex = (e: SplitEntry) => !e.voided && e.kind === "advance" && OPEX_CATEGORIES.includes(e.category ?? "");
 
 export type SplitEntry = {
   id: string; day: string; who: Person; kind: Kind;

@@ -1,5 +1,6 @@
 import { Order, getPurchaseCostNzd } from "@/lib/data";
 import type { StockItem } from "@/lib/stock";
+import { isOpex, type SplitEntry } from "@/lib/split";
 
 // One place for what the books say: each sale's cost breakdown, which costs are still missing, and the
 // numbers that look wrong. The /books page, the WeChat card (/api/orders/card) and the bots
@@ -26,8 +27,11 @@ export type BooksReport = {
     // only orders whose costs are all in: the real profit so far
     completeRevenue: number; completeGp: number; marginPct: number | null; split: Split | null;
   };
-  months: { month: string; orders: number; revenue: number; complete: number; completeGp: number }[];
+  months: Month[];
 };
+// opex / net: null when the 分账 records couldn't be read (then nobody shows a 净利润 that leaves the bills out)
+export type Month = { month: string; orders: number; revenue: number; complete: number; completeGp: number;
+  opex: number | null; net: number | null; opexBy: Record<string, number> };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const PENDING_DAYS = 7;
@@ -103,7 +107,7 @@ export function booksReport(orders: Order[], now = new Date(), stock: StockItem[
   const months = Array.from(byMonth, ([month, ls]) => {
     const c = ls.filter((l) => l.complete);
     return { month, orders: ls.length, revenue: sum(ls, (l) => l.price + l.shipping), complete: c.length,
-      completeGp: sum(c, (l) => l.gp) };
+      completeGp: sum(c, (l) => l.gp), opex: null, net: null, opexBy: {} } as Month;
   }).sort((a, b) => b.month.localeCompare(a.month));
 
   return {
@@ -114,4 +118,20 @@ export function booksReport(orders: Order[], now = new Date(), stock: StockItem[
       marginPct: completeRevenue ? r2((completeGp / completeRevenue) * 100) : null, split },
     months,
   };
+}
+
+/** 运营费用 (the 分账 垫付 in AI / 服务器 / 软件 / 广告 / 其他) by month, and 净利润 = 已算清的毛利 − 运营费用. A month with
+ *  bills but no sales still shows (毛利 0). Without the records (`rows` null) the months stay as they are. */
+export function withOpex(report: BooksReport, rows: SplitEntry[] | null): BooksReport {
+  if (!rows) return report;
+  const months = new Map(report.months.map((m) => [m.month, { ...m, opex: 0, opexBy: {} as Record<string, number> }]));
+  for (const e of rows.filter(isOpex)) {
+    const key = e.day.slice(0, 7);
+    const m = months.get(key) ?? { month: key, orders: 0, revenue: 0, complete: 0, completeGp: 0, opex: 0, net: null, opexBy: {} };
+    m.opex = r2((m.opex ?? 0) + e.nzd);
+    m.opexBy[e.category!] = r2((m.opexBy[e.category!] ?? 0) + e.nzd);
+    months.set(key, m);
+  }
+  return { ...report, months: Array.from(months.values()).map((m) => ({ ...m, net: r2(m.completeGp - (m.opex ?? 0)) }))
+    .sort((a, b) => b.month.localeCompare(a.month)) };
 }

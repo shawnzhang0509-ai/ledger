@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { addSplitEntry, voidSplitEntry } from "@/lib/split-db";
 import { loadSplitReport } from "@/lib/split-server";
-import { KINDS, Kind, PEOPLE, Person } from "@/lib/split";
-import { nzdPerCny } from "@/lib/market-server";
+import { CATEGORIES, KINDS, Kind, PEOPLE, Person } from "@/lib/split";
+import { nzdPerCny, usdPerNzdOn } from "@/lib/market-server";
 import { nzDate } from "@/lib/stock";
 import { pushTokenMatches, sessionRole } from "@/lib/session";
 
@@ -38,6 +38,17 @@ export async function POST(request: NextRequest) {
   const day = s(b.day, 10) ?? nzDate(new Date());
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return bad("day is YYYY-MM-DD");
 
+  const category = s(b.category, 20);
+  if (category && !CATEGORIES.includes(category)) return bad(`category one of ${CATEGORIES.join(" ")}`);
+  // a bill in US dollars (AI, servers): turned into NZD at that day's rate, the dollars kept in 说明
+  let what = s(b.what, 200);
+  if (b.usd != null && b.usd !== "") {
+    const usd = Number(b.usd), perNzd = await usdPerNzdOn(day);
+    if (!Number.isFinite(usd) || usd <= 0) return bad("usd must be positive");
+    if (!perNzd) return bad("No USD rate for that day: give nzd");
+    b.nzd = usd / perNzd;
+    what = `${what ? what + " · " : ""}US$${usd.toFixed(2)} @ ${perNzd}`.slice(0, 200);
+  }
   const cny = b.cny == null || b.cny === "" ? null : Number(b.cny);
   let nzd = b.nzd == null || b.nzd === "" ? null : Number(b.nzd);
   let rate = b.rate == null || b.rate === "" ? null : Number(b.rate);   // CNY per NZD
@@ -52,7 +63,7 @@ export async function POST(request: NextRequest) {
   if (nzd == null || !Number.isFinite(nzd) || nzd <= 0 || (cny != null && (!Number.isFinite(cny) || cny <= 0))) return bad("Need a positive nzd or cny");
 
   const id = crypto.randomUUID().slice(0, 8);
-  await addSplitEntry({ id, day, who: b.who, kind, to: kind === "transfer" ? b.to : null, category: s(b.category, 20),
-    nzd: Math.round(nzd * 100) / 100, cny, rate, what: s(b.what, 200), order_id: s(b.order_id, 40), by });
+  await addSplitEntry({ id, day, who: b.who, kind, to: kind === "transfer" ? b.to : null, category,
+    nzd: Math.round(nzd * 100) / 100, cny, rate, what, order_id: s(b.order_id, 40), by });
   return NextResponse.json({ success: true, id, nzd: Math.round(nzd * 100) / 100, rate });
 }
