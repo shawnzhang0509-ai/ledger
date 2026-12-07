@@ -136,7 +136,7 @@ export function statements(books: BooksReport, rows: SplitEntry[], split: SplitR
   const lastIn = new Map<string, string>();
   for (const d of revals) lastIn.set(d.slice(0, 7), d);
   let before = 0;
-  for (const month of Array.from(new Set([...lastIn.keys(), thisMonth])).sort()) {
+  for (const month of Array.from(new Set(Array.from(lastIn.keys()).concat(thisMonth))).sort()) {
     let u = unrealized;
     if (month !== thisMonth) {
       const d = lastIn.get(month)!, c = cashAt(d);
