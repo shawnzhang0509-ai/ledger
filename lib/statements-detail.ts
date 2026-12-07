@@ -14,8 +14,9 @@ export type StatementsCard = {
   metrics: DetailMetric[]; chart: CardChart | null; charts?: CardChart[]; link?: string;
 };
 // brain's report chart (its docs/design.md): bars or a waterfall, each bar opening its rows
+type CardDetail = { rows: DetailRow[]; note?: string };
 type CardChart = { label: string; points: number[]; labels: string[]; unit?: string; kind?: "bars" | "waterfall"; totals?: boolean[];
-  details?: ({ rows: DetailRow[]; note?: string } | null)[] };
+  details?: (CardDetail | null)[]; name?: string; views?: { name: string; points: number[]; details?: (CardDetail | null)[] }[] };
 
 const yuan = (n: number) => `${n < 0 ? "−" : ""}¥${Math.round(Math.abs(n)).toLocaleString("en-US")}`;
 const cut = (s: string | null | undefined, n: number) => (s ?? "").slice(0, n);
@@ -42,6 +43,10 @@ export function statementsCard(st: Statements, lines: BookLine[], entries: Split
     return row(l.model || l.orderId, yuan(g), `进货 ${yuan(buy)} · 空运 ${yuan(l.air * r)} · 快递 ${yuan(l.courier * r)} · Trade Me ${yuan(l.fee * r)}`,
       g < 0, photo(l.model));
   });
+  const billRows = (key: string | null) => entries.filter((e) => !e.voided && e.kind === "advance" && OPEX_CATEGORIES.includes(e.category ?? "")
+    && (!key || e.day.slice(0, 7) === key)).sort((a, c) => c.day.localeCompare(a.day)).slice(0, 30)
+    .map((e) => row(e.what || e.category!, `−${e.cny != null ? `¥${Math.round(e.cny).toLocaleString("en-US")}` : `$${e.nzd.toFixed(2)}`}`,
+      `${e.day.slice(5)} · ${e.category} · ${PEOPLE[e.who as Person] ?? e.who}付`));
   const bills = entries.filter((e) => !e.voided && e.kind === "advance" && OPEX_CATEGORIES.includes(e.category ?? ""))
     .sort((a, c) => c.day.localeCompare(a.day)).slice(0, 30)
     .map((e) => row(e.what || e.category!, `−${e.cny != null ? `¥${Math.round(e.cny).toLocaleString("en-US")}` : `$${e.nzd.toFixed(2)}`}`,
@@ -74,23 +79,11 @@ export function statementsCard(st: Statements, lines: BookLine[], entries: Split
   ].slice(0, 8);
   // the 利润表 as a waterfall whose bars open their rows (owner 12-07: 这个没法点啊), and each month's bar its 利润表 and
   // its bills and sales (另外也没办法看每个月的账单)
-  const cost = (label: string, f: (l: BookLine) => number) => sales.filter((l) => f(l)).map((l) =>
+  const cost = (label: string, f: (l: BookLine) => number, from = sales) => from.filter((l) => f(l)).map((l) =>
     row(l.model || l.orderId, yuan(-f(l) * rateOf(l)), `${l.dateSold.slice(5, 10)} · ${label} $${f(l).toFixed(2)} × ${rateOf(l)}`, false, photo(l.model)));
-  const buys = sales.map((l) => row(l.model || l.orderId, yuan(-(l.cny > 0 ? l.cny : l.purchase * rateOf(l))),
-    `${l.dateSold.slice(5, 10)} · ${l.cny > 0 ? "实际付的人民币" : `$${l.purchase} × ${rateOf(l)}`}`, false, photo(l.model)));
   const fxRows = st.fxCars.rows.filter((x) => x.realized || x.unrealized).slice(0, 30).map((x) => row(x.label, yuan(x.realized + x.unrealized),
     `${x.day.slice(5)} 卖 · 记账 ${x.rate}${x.held ? ` · 手上 $${x.held.toFixed(2)} 未实现 ${yuan(x.unrealized)}` : " · 已实现"}`, x.realized + x.unrealized < 0));
   const step = (rows: DetailRow[], note: string) => ({ rows: rows.length ? rows.slice(0, 30) : [row("没有")], note: cut(note, 80) });
-  const fall: CardChart = {
-    label: "利润表 · 累计", unit: "¥", kind: "waterfall",
-    points: [t.revenue, -t.purchase, -t.air, -t.courier, -t.fee, t.gp, -t.opex, t.fx + t.fxHeld, t.net].map((v) => Math.round(v * 100) / 100),
-    labels: ["收入", "进货", "空运", "快递", "Trade Me", "毛利", "运营费用", "汇兑", "净利润"],
-    totals: [true, false, false, false, false, true, false, false, true],
-    details: [step(revenue, "算清的每一单，卖车那天的汇率"), step(buys, "每一单的进货"), step(cost("空运", (l) => l.air), "每一单的空运"),
-      step(cost("快递", (l) => l.courier), "每一单的快递"), step(cost("Trade Me", (l) => l.fee), "每一单的 Trade Me 费"), step(gp, "每一单的毛利"),
-      step(bills, "分账里记的每张账单"), step(fxRows, `已实现 ${yuan(t.fx)} + 未实现 ${yuan(t.fxHeld)}，每台车（先进先出）`),
-      step(net, "每个月：毛利 − 运营费用 + 汇兑损益")],
-  };
   const monthRows = (m: (typeof months)[number]) => {
     const inMonth = (d: string) => d.slice(0, 7) === m.month;
     return [
@@ -108,6 +101,38 @@ export function statementsCard(st: Statements, lines: BookLine[], entries: Split
         row(`🚗 ${l.model || l.orderId}`, yuan((l.price + l.shipping) * rateOf(l)), l.dateSold.slice(5, 10), false, photo(l.model))),
     ].slice(0, 30);
   };
+  // one period's waterfall: 累计, or a month (owner 12-07: 每个月为啥不能有原生的利润瀑布图呢)
+  const POINTS = (m: (typeof months)[number]) =>
+    [m.revenue, -m.purchase, -m.air, -m.courier, -m.fee, m.gp, -m.opex, m.fx + m.fxHeld, m.net].map((v) => Math.round(v * 100) / 100);
+  const inMonth = (key: string | null) => (d: string) => !key || d.slice(0, 7) === key;
+  const stepsFor = (key: string | null, m: (typeof months)[number]): CardDetail[] => {
+    const isIn = inMonth(key), sold = sales.filter((l) => isIn(l.dateSold));
+    const pick = (rows: DetailRow[], ls: BookLine[]) => rows.filter((_, k) => ls.includes(sales[k]));
+    const forSold = (f: (l: BookLine) => DetailRow) => sold.map(f);
+    const when = key ? month(key) : "累计";
+    return [
+      step(pick(revenue, sold), `${when}：算清的每一单，卖车那天的汇率`),
+      step(forSold((l) => row(l.model || l.orderId, yuan(-(l.cny > 0 ? l.cny : l.purchase * rateOf(l))),
+        `${l.dateSold.slice(5, 10)} · ${l.cny > 0 ? "实际付的人民币" : `$${l.purchase} × ${rateOf(l)}`}`, false, photo(l.model))), `${when}：每一单的进货`),
+      step(cost("空运", (l) => l.air, sold), `${when}：每一单的空运`),
+      step(cost("快递", (l) => l.courier, sold), `${when}：每一单的快递`),
+      step(cost("Trade Me", (l) => l.fee, sold), `${when}：每一单的 Trade Me 费`),
+      step(pick(gp, sold), `${when}：每一单的毛利`),
+      step(billRows(key), `${when}：分账里记的每张账单`),
+      key ? step([...(m.fx ? [row("已实现汇兑损益", yuan(m.fx), "花掉或换掉的纽币")] : []),
+        ...(m.fxHeld ? [row("未实现汇兑损益", yuan(m.fxHeld), "手上的纽币，每周一、四按 spot 重估")] : [])], `${when}的汇兑损益`)
+        : step(fxRows, `已实现 ${yuan(t.fx)} + 未实现 ${yuan(t.fxHeld)}，每台车（先进先出）`),
+      key ? step(monthRows(m), `${when}：利润表、每张账单、每台算清的车`) : step(net, "每个月：毛利 − 运营费用 + 汇兑损益"),
+    ];
+  };
+  const fall: CardChart = {
+    label: "利润表", unit: "¥", kind: "waterfall", name: "累计",
+    points: POINTS(t), labels: ["收入", "进货", "空运", "快递", "Trade Me", "毛利", "运营费用", "汇兑", "净利润"],
+    totals: [true, false, false, false, false, true, false, false, true],
+    details: stepsFor(null, t),
+    views: months.slice(0, 12).map((m) => ({ name: month(m.month), points: POINTS(m), details: stepsFor(m.month, m) })),
+  };
+
   const chron = months.slice(0, 12).reverse();
   return {
     title: "Driftae 报表 · 人民币",
