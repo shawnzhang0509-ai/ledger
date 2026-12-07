@@ -4,7 +4,7 @@ import { loadSplitReport } from "@/lib/split-server";
 import { CATEGORIES, KINDS, Kind, PEOPLE, Person } from "@/lib/split";
 import { nzdPerCny, usdPerNzdOn } from "@/lib/market-server";
 import { nzDate } from "@/lib/stock";
-import { pushTokenMatches, sessionRole } from "@/lib/session";
+import { pushTokenMatches, sessionRole, sessionWho } from "@/lib/session";
 
 // 分账: the report (GET) and its records (POST), from the bots (`dt split …`, `by` = who asked) and the /split page.
 export const dynamic = "force-dynamic";
@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
   if (!server && !role) return bad("Unauthorized", 401);
   const b = await request.json().catch(() => null);
   if (!b || typeof b !== "object") return bad("Bad body");
-  const by = server ? `bot:${(s(b.by, 40) ?? "server").replace(/[^\w一-鿿-]/g, "")}` : `page:${role}`;
+  const by = server ? `bot:${(s(b.by, 40) ?? "server").replace(/[^\w一-鿿-]/g, "")}` : `page:${sessionWho(request) ?? role}`;
 
   if (b.action === "void") {
     const ok = await voidSplitEntry(String(b.id ?? ""), `${by} ${nzDate(new Date())} ${s(b.why, 120) ?? ""}`.trim());
