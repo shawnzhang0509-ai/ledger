@@ -12,17 +12,20 @@ export type IncomeMonth = {
   month: string; sales: number; open: number;        // sales with every cost in / still missing a cost (left out)
   revenue: number; purchase: number; air: number; courier: number; fee: number; gp: number;
   opex: number; opexBy: Record<string, number>; fx: number; net: number;
+  fxHeld: number;   // 汇兑损益 on the NZD not yet changed, at today's rate (IAS 21: cash in a foreign currency is re-valued at
+                    // the period's end, the difference goes to profit); in the current month, 0 in the others
 };
 export type BsLine = { label: string; cny: number; nzd?: number; note?: string };
 export type Statements = {
   asOf: string; rate: number; rateDay: string;        // today's CNY per NZD, used for everything still in NZD
+  held: { nzd: number; fx: number };                  // the NZD not yet changed, and its 汇兑损益 at today's rate
   income: { months: IncomeMonth[]; total: IncomeMonth };
   balance: { assets: BsLine[]; liabilities: BsLine[]; equity: BsLine[]; assetsTotal: number; liabilitiesTotal: number; equityTotal: number };
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const blank = (month: string): IncomeMonth => ({ month, sales: 0, open: 0, revenue: 0, purchase: 0, air: 0, courier: 0, fee: 0, gp: 0,
-  opex: 0, opexBy: {}, fx: 0, net: 0 });
+  opex: 0, opexBy: {}, fx: 0, fxHeld: 0, net: 0 });
 
 export function statements(books: BooksReport, rows: SplitEntry[], split: SplitReport, rates: Rates, stock: StockItem[] = []): Statements | null {
   const view = cnyView(books.lines, books.months, rows, rates);
@@ -109,15 +112,25 @@ export function statements(books: BooksReport, rows: SplitEntry[], split: SplitR
     const r = lineRate(l);
     return t + (l.price + l.shipping - l.fee - l.air - l.courier) * r - (l.cny > 0 ? l.cny : l.purchase * r);
   }, 0));
+  // 还没换的纽币 at today's rate (owner 2026-12-07: 汇兑损益还是没体现…利润表上也没有): into this month's 利润表, so 净利润
+  // and 累计净利润 carry it; when it is changed, a 换汇 makes it 已换 at the real rate
   const unrealized = r2(nzdCash * rate - cashBook);
-  const known = r2(capitalCny + total.net + openCny + unrealized);
+  const thisMonth = books.asOf.slice(0, 7);
+  let cur = list.find((m) => m.month === thisMonth);
+  if (!cur && unrealized) list.unshift(cur = { ...blank(thisMonth) });
+  if (cur && unrealized) {
+    cur.fxHeld = unrealized;
+    cur.net = r2(cur.net + unrealized);
+    total.fxHeld = unrealized;
+    total.net = r2(total.net + unrealized);
+  }
+  const known = r2(capitalCny + total.net + openCny);
   const equity: BsLine[] = [
     ...(capitalCny ? [{ label: "出资", nzd: r2(capital), cny: r2(capitalCny) }] : []),
-    { label: "📈 累计净利润（利润表）", cny: total.net },
+    { label: "📈 累计净利润（利润表）", cny: total.net, ...(unrealized ? { note: `含还没换的纽币的汇兑损益 ${unrealized < 0 ? "−" : ""}¥${Math.abs(unrealized).toFixed(2)}` } : {}) },
     ...(open.length ? [{ label: `🧾 没算清的 ${open.length} 单`, cny: openCny, note: "钱收到了，成本还没填齐；填齐就进利润表" }] : []),
-    { label: "💱 还没换的纽币的汇兑损益", cny: unrealized, note: "换了才算进利润" },
     { label: "❓ 待核对", cny: r2(equityTotal - known), note: "重复记的、没记的都在这里；对得上就是 0" },
   ];
-  return { asOf: books.asOf, rate, rateDay: view.rateDay, income: { months: list, total },
+  return { asOf: books.asOf, rate, rateDay: view.rateDay, held: { nzd: r2(nzdCash), fx: unrealized }, income: { months: list, total },
     balance: { assets, liabilities, equity, assetsTotal, liabilitiesTotal, equityTotal } };
 }
