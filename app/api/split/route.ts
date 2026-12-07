@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
   if (b.action !== "add") return bad("action add|void");
 
   const kind = b.kind as Kind;
-  if (!isPerson(b.who) || !(kind in KINDS)) return bad("Need who shawn|wife|stella and kind capital|advance|transfer");
+  if (!isPerson(b.who) || !(kind in KINDS)) return bad("Need who shawn|wife|stella and kind capital|advance|transfer|proceeds|platform");
   if (kind === "transfer" && (!isPerson(b.to) || b.to === b.who)) return bad("A transfer needs `to`, another person");
   const day = s(b.day, 10) ?? nzDate(new Date());
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return bad("day is YYYY-MM-DD");

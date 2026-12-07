@@ -7,7 +7,7 @@ import { RefreshCw } from "lucide-react";
 
 // Same numbers the bots send as a picture (`dt split card`). Entries are never edited: a wrong one is voided and stays visible.
 const money = (n: number) => `${n < 0 ? "−" : ""}$${Math.abs(n).toFixed(2)}`;
-const balanceText = (n: number) => (n > 0 ? `公司欠 ${money(n)}` : n < 0 ? `手上有公司的钱 ${money(-n)}` : "两清");
+const balanceText = (n: number) => (n > 0 ? `垫付：公司欠 ${money(n)}` : n < 0 ? `垫付：手上多 ${money(-n)}` : "垫付：两清");
 const blank = { who: "wife" as Person, kind: "advance" as Kind, to: "shawn" as Person, category: "进货", nzd: "", cny: "", what: "", day: "" };
 
 export default function SplitPage() {
@@ -60,6 +60,7 @@ function SplitContent() {
                   <div className="text-lg font-bold text-slate-900">{p.name}</div>
                   <div className={`font-semibold ${p.balance > 0 ? "text-amber-700" : "text-slate-700"}`}>{balanceText(p.balance)}</div>
                   <div className="text-slate-500">出资 {money(p.capital)}（不算在上面）</div>
+                  <div className="text-slate-700">收到货款 {money(p.proceeds)} · 还在平台上 {money(p.platform)}（和垫付分开，不相抵）</div>
                   <div className="text-slate-500">垫付 {money(p.advance)}</div>
                   <div className="text-slate-500">转出 {money(p.sent)} · 收到 {money(p.received)}</div>
                   {p.sales > 0 && <div className="text-slate-500">Trade Me 收款 {money(p.sales)}</div>}
