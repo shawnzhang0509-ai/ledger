@@ -12,6 +12,8 @@ import { RefreshCw } from "lucide-react";
 const SPLIT = [["purchase", "进货", "bg-indigo-400"], ["air", "空运", "bg-violet-400"], ["courier", "快递", "bg-cyan-500"],
   ["fee", "Trade Me", "bg-slate-400"], ["gp", "毛利", "bg-emerald-500"]] as const;
 const money = (n: number) => `${n < 0 ? "−" : ""}$${Math.abs(n).toFixed(2)}`;
+const yuan = (n: number) => `${n < 0 ? "−" : ""}¥${Math.abs(n).toFixed(2)}`;
+const tone = (n: number) => (n < 0 ? "text-rose-600" : n > 0 ? "text-emerald-700" : "");
 
 export default function BooksPage() {
   return (
@@ -52,6 +54,7 @@ function BooksContent() {
             <a href="/orders" className="text-slate-500 hover:text-slate-800">订单</a>
             <a href="/stock" className="text-slate-500 hover:text-slate-800">库存</a>
             <a href="/split" className="text-slate-500 hover:text-slate-800">分账</a>
+            <a href="/report" className="text-slate-500 hover:text-slate-800">报表</a>
             <a href="/ops" className="text-slate-500 hover:text-slate-800">运营看板</a>
             <button onClick={load} className="flex items-center gap-1 text-slate-500 hover:text-slate-800"><RefreshCw className="w-4 h-4" />刷新</button>
           </div>
@@ -132,8 +135,48 @@ function BooksContent() {
           </div>
           <p className="text-xs text-slate-500 mt-3">运营费用 = 分账里记的 AI、服务器、软件、广告、其他垫付（大模型、百炼、服务器账单都在这里）。截图发给机器人就能记。</p>
         </Box>
+
+        {b.cny && <Yuan v={b.cny} />}
       </div>
     </div>
+  );
+}
+
+// 人民币本位 (lib/fx.ts): each sale at its own day's rate, each 换汇 at what it really fetched, the difference 汇兑损益.
+function Yuan({ v }: { v: NonNullable<BooksReport["cny"]> }) {
+  return (
+    <Box title="🇨🇳 人民币本位（净利润 = 车的利润 − 运营费用 + 汇兑损益）">
+      <div className="overflow-x-auto -mx-4 px-4">
+        <table className="w-full text-sm whitespace-nowrap">
+          <thead><tr className="text-left text-slate-500 border-b">{["月份", "🚗 车的利润", "运营费用", "💱 汇兑损益", "净利润"].map((x) => <th key={x} className="py-2 pr-4 font-medium">{x}</th>)}</tr></thead>
+          <tbody>
+            {v.months.map((m) => (
+              <tr key={m.month} className="border-b last:border-0">
+                <td className="py-2 pr-4">{m.month}</td>
+                <td className="pr-4">{yuan(m.gp)}</td>
+                <td className="pr-4">{m.opex ? <span className="text-rose-600">{yuan(-m.opex)}</span> : "¥0.00"}</td>
+                <td className={`pr-4 ${tone(m.fx)}`}>{m.fx ? yuan(m.fx) : "—"}</td>
+                <td className={`pr-4 font-semibold ${m.net < 0 ? "text-rose-600" : "text-emerald-700"}`}>{yuan(m.net)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <a href="/report" className="inline-block mt-4 text-sm text-blue-700 hover:underline">📊 完整的利润表和资产负债表（人民币）→</a>
+      {v.exchanges.length > 0 && (
+        <ul className="mt-4 text-sm divide-y divide-slate-100">
+          {v.exchanges.map((x) => (
+            <li key={x.id} className="py-2 flex flex-wrap gap-x-4">
+              <span className="text-slate-500 w-24">{x.day}</span>
+              <span>{money(x.nzd)} → {yuan(x.cny)}</span>
+              <span className="text-slate-500">实际汇率 {x.rate} · 记账汇率 {x.bookRate}</span>
+              <span className={`font-medium ${tone(x.fx)}`}>汇兑 {yuan(x.fx)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-xs text-slate-500 mt-3">车的利润：卖车那天的汇率折成人民币，进货按实际付的人民币。换汇：截图发给机器人，或在「分账」页记一笔「换汇」。纽币账不动，报税照用。</p>
+    </Box>
   );
 }
 
