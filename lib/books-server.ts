@@ -2,6 +2,8 @@ import { getKvClient } from "@/lib/kv";
 import { Order, normalizeOrderInput } from "@/lib/data";
 import { booksReport, withOpex } from "@/lib/books";
 import { loadSplitEntries } from "@/lib/split-db";
+import { cnyView } from "@/lib/fx";
+import { cnyPerNzdSince } from "@/lib/market-server";
 import { STOCK_KEY, StockItem, normalizeStock, stockReport } from "@/lib/stock";
 
 const ORDERS_KEY = "diecast:orders";
@@ -13,7 +15,10 @@ export async function loadStock() {
 export async function loadBooks() {
   const [orders, stock, bills] = await Promise.all([getKvClient().get<Order[]>(ORDERS_KEY), loadStock(),
     loadSplitEntries().catch(() => null)]);   // the books still open when the 分账 database doesn't
-  return withOpex(booksReport((orders || []).map((o) => normalizeOrderInput(o)), new Date(), stock), bills);
+  const report = withOpex(booksReport((orders || []).map((o) => normalizeOrderInput(o)), new Date(), stock), bills);
+  const first = [...report.lines.map((l) => l.dateSold), ...(bills ?? []).map((e) => e.day)].filter(Boolean).sort()[0];
+  const rates = first && bills ? await cnyPerNzdSince(first) : null;   // without the 分账 records there are no 换汇 to count
+  return { ...report, cny: rates ? cnyView(report.lines, report.months, bills!, rates) : null };
 }
 
 export async function loadStockReport() {

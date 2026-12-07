@@ -3,7 +3,9 @@
 export const PEOPLE = { shawn: "道长", wife: "闪正", stella: "Stella" } as const;
 export type Person = keyof typeof PEOPLE;
 export const SALES_ACCOUNT: Person = "wife";
-export const KINDS = { capital: "出资", advance: "垫付", transfer: "转账" } as const;
+// 换汇 (owner 2026-12-07): the business's NZD turned into yuan; nzd out, cny in, rate = cny / nzd. Nobody's balance moves
+// (whoever held the NZD now holds the yuan); the books in CNY take the 汇兑损益 from it (lib/fx.ts).
+export const KINDS = { capital: "出资", advance: "垫付", transfer: "转账", exchange: "换汇" } as const;
 export type Kind = keyof typeof KINDS;
 export const COST_CATEGORIES = ["进货", "运费", "快递"];   // what the books count as a sale's costs
 // Running the business, not one car (owner 2026-12-06: 大模型、百炼 token、服务器 all count, all Driftae's): a 垫付 in one

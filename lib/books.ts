@@ -1,6 +1,7 @@
 import { Order, getPurchaseCostNzd } from "@/lib/data";
 import type { StockItem } from "@/lib/stock";
 import { isOpex, type SplitEntry } from "@/lib/split";
+import type { CnyView } from "@/lib/fx";
 
 // One place for what the books say: each sale's cost breakdown, which costs are still missing, and the
 // numbers that look wrong. The /books page, the WeChat card (/api/orders/card) and the bots
@@ -28,6 +29,7 @@ export type BooksReport = {
     completeRevenue: number; completeGp: number; marginPct: number | null; split: Split | null;
   };
   months: Month[];
+  cny?: CnyView | null;      // the same books in yuan, with 汇兑损益 (lib/fx.ts); null when the rates couldn't be read
 };
 // opex / net: null when the 分账 records couldn't be read (then nobody shows a 净利润 that leaves the bills out)
 export type Month = { month: string; orders: number; revenue: number; complete: number; completeGp: number;

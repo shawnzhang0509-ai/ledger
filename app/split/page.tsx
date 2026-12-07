@@ -86,8 +86,8 @@ function SplitContent() {
                   {CATEGORIES.map((c) => <option key={c}>{c}</option>)}
                 </select>
               )}
-              <input className={`${input} w-28`} placeholder="纽币 $" inputMode="decimal" value={form.nzd} onChange={(e) => setForm({ ...form, nzd: e.target.value })} />
-              <input className={`${input} w-28`} placeholder="或人民币 ¥" inputMode="decimal" value={form.cny} onChange={(e) => setForm({ ...form, cny: e.target.value })} />
+              <input className={`${input} w-28`} placeholder={form.kind === "exchange" ? "换出纽币 $" : "纽币 $"} inputMode="decimal" value={form.nzd} onChange={(e) => setForm({ ...form, nzd: e.target.value })} />
+              <input className={`${input} w-28`} placeholder={form.kind === "exchange" ? "换到人民币 ¥" : "或人民币 ¥"} inputMode="decimal" value={form.cny} onChange={(e) => setForm({ ...form, cny: e.target.value })} />
               <input className={`${input} flex-1 min-w-40`} placeholder="说明" value={form.what} onChange={(e) => setForm({ ...form, what: e.target.value })} />
               <input className={input} type="date" value={form.day} onChange={(e) => setForm({ ...form, day: e.target.value })} />
               <button onClick={add} className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm">记一笔</button>

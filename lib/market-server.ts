@@ -25,6 +25,19 @@ export async function cnyPerNzdOn(day: string): Promise<number | null> {
   }
 }
 
+// CNY per NZD for every weekday from `day` to now (ECB reference rates, one read), for the books in yuan.
+export async function cnyPerNzdSince(day: string): Promise<Record<string, number> | null> {
+  try {
+    const r = await fetch(`https://api.frankfurter.dev/v1/${day.slice(0, 10)}..?base=NZD&symbols=CNY`, { next: { revalidate: 21600 } });
+    const rates = (await r.json())?.rates as Record<string, { CNY?: number }> | undefined;
+    const out: Record<string, number> = {};
+    for (const [d, v] of Object.entries(rates ?? {})) if (v?.CNY) out[d] = v.CNY;
+    return Object.keys(out).length ? out : null;
+  } catch {
+    return null;
+  }
+}
+
 // USD per NZD on a bill's day (ECB reference rate), for bills charged in US dollars (AI, servers).
 export async function usdPerNzdOn(day: string): Promise<number | null> {
   try {

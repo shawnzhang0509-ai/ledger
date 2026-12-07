@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
   if (b.action !== "add") return bad("action add|void");
 
   const kind = b.kind as Kind;
-  if (!isPerson(b.who) || !(kind in KINDS)) return bad("Need who shawn|wife|stella and kind capital|advance|transfer");
+  if (!isPerson(b.who) || !(kind in KINDS)) return bad("Need who shawn|wife|stella and kind capital|advance|transfer|exchange");
   if (kind === "transfer" && (!isPerson(b.to) || b.to === b.who)) return bad("A transfer needs `to`, another person");
   const day = s(b.day, 10) ?? nzDate(new Date());
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return bad("day is YYYY-MM-DD");
@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
   const cny = b.cny == null || b.cny === "" ? null : Number(b.cny);
   let nzd = b.nzd == null || b.nzd === "" ? null : Number(b.nzd);
   let rate = b.rate == null || b.rate === "" ? null : Number(b.rate);   // CNY per NZD
-  if (cny != null && nzd == null) {
+  if (cny != null && nzd == null && kind !== "exchange") {
     if (rate == null) {
       const today = await nzdPerCny();
       rate = today ? Math.round((1 / today) * 10000) / 10000 : null;
@@ -60,10 +60,14 @@ export async function POST(request: NextRequest) {
     if (!rate || rate <= 0) return bad("No exchange rate today: give nzd or rate");
     nzd = cny / rate;
   }
+  if (kind === "exchange") {   // what really happened: both sides as the bank or Wise showed them
+    if (nzd == null || cny == null || !(nzd > 0) || !(cny > 0) || !Number.isFinite(nzd + cny)) return bad("换汇 needs both nzd (out) and cny (in)");
+    rate = Math.round((cny / nzd) * 10000) / 10000;
+  }
   if (nzd == null || !Number.isFinite(nzd) || nzd <= 0 || (cny != null && (!Number.isFinite(cny) || cny <= 0))) return bad("Need a positive nzd or cny");
 
   const id = crypto.randomUUID().slice(0, 8);
-  await addSplitEntry({ id, day, who: b.who, kind, to: kind === "transfer" ? b.to : null, category,
+  await addSplitEntry({ id, day, who: b.who, kind, to: kind === "transfer" ? b.to : null, category: kind === "exchange" ? null : category,
     nzd: Math.round(nzd * 100) / 100, cny, rate, what, order_id: s(b.order_id, 40), by });
   return NextResponse.json({ success: true, id, nzd: Math.round(nzd * 100) / 100, rate });
 }
