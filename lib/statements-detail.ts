@@ -50,8 +50,8 @@ export function statementsCard(st: Statements, lines: BookLine[], entries: Split
     ...([["收入", now.revenue], ["进货", -now.purchase], ["空运", -now.air], ["快递", -now.courier], ["Trade Me", -now.fee], ["毛利", now.gp]] as const)
       .map(([k, v]) => row(k, yuan(v))),
     ...Object.entries(now.opexBy).map(([k, v]) => row(`运营费用 · ${k}`, yuan(-v))),
-    ...(now.fx ? [row("汇兑损益（已换）", yuan(now.fx))] : []),
-    ...(now.fxHeld ? [row("汇兑损益（还没换的纽币）", yuan(now.fxHeld), `NZ$${st.held.nzd.toFixed(2)} 按今天汇率 ${st.rate}`)] : []),
+    ...(now.fx ? [row("已实现汇兑损益", yuan(now.fx), "换汇：实际到账 − 记账")] : []),
+    ...(now.fxHeld ? [row("未实现汇兑损益", yuan(now.fxHeld), `NZ$${st.held.nzd.toFixed(2)} 按 ${st.rateDay.slice(5)} spot ${st.rate} 重估`)] : []),
   ] : [];
   const side = (ls: Statements["balance"]["assets"], flag: (label: string, v: number) => boolean = () => false) =>
     ls.map((l) => row(l.label, yuan(l.cny), l.note || (l.nzd ? `NZ$${l.nzd.toFixed(2)}` : undefined), flag(l.label, l.cny)));
@@ -62,7 +62,7 @@ export function statementsCard(st: Statements, lines: BookLine[], entries: Split
     metric("收入", t.revenue, revenue, `算清的 ${t.sales} 单，卖车那天的汇率；没算清的 ${t.open} 单不在内`),
     metric("毛利", t.gp, gp, "收入 − 进货 − 空运 − 快递 − Trade Me 费，每单"),
     metric("运营费用", t.opex, bills, "AI、服务器、软件、广告、其他：分账里记的每张账单", "none"),
-    metric("累计净利润", t.net, net, "每个月：毛利 − 运营费用 + 汇兑损益（还没换的纽币按今天汇率，算在本月）"),
+    metric("累计净利润", t.net, net, "每个月：毛利 − 运营费用 + 已实现 + 未实现汇兑损益（每周一、四重估）"),
     ...(now ? [metric(`本月净利润（${month(now.month)}）`, now.net, thisMonth,
       `${now.sales} 单算清${now.open ? `，${now.open} 单没算清不在内` : ""}`)] : []),
     metric("资产", b.assetsTotal, side(b.assets), "纽币按今天汇率，其他按发生那天", "none"),

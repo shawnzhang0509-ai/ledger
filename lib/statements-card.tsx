@@ -79,7 +79,7 @@ export async function statementsCard(s: Statements) {
   const kpis: [string, number][] = [["累计净利润", t.net], [`本月净利润${now ? `（${Number(now.month.slice(5))}月）` : ""}`, now?.net ?? 0],
     ["资产", b.assetsTotal], ["净资产", net]];
   const title = "DRIFTAE 报表 · 人民币";
-  const sub = `截至 ${nzTime(s.asOf)} · 卖车按当天汇率 · 还没换的纽币按今天 ${s.rate}`;
+  const sub = `截至 ${nzTime(s.asOf)} · 卖车按当天汇率 · 纽币每周一、四重估 · ${s.rateDay.slice(5)} spot ${s.rate}`;
   const foot = "利润表只算成本填齐的单（* = 那个月有没算清的单）。点开看大图：账本网页 → 报表。";
 
   const COL_H = 420, H = PAD + 100 + 150 + 24 + 480 + 24 + 330 + 24 + 640 + 60 + PAD;
