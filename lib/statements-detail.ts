@@ -16,7 +16,7 @@ export type StatementsCard = {
 // brain's report chart (its docs/design.md): bars or a waterfall, each bar opening its rows
 type CardDetail = { rows: DetailRow[]; note?: string };
 type CardChart = { label: string; points: number[]; labels: string[]; unit?: string; kind?: "bars" | "waterfall"; totals?: boolean[];
-  details?: (CardDetail | null)[]; name?: string; views?: { name: string; points: number[]; details?: (CardDetail | null)[] }[] };
+  details?: (CardDetail | null)[]; picks?: boolean; name?: string; views?: { name: string; points: number[]; details?: (CardDetail | null)[] }[] };
 
 const yuan = (n: number) => `${n < 0 ? "−" : ""}¥${Math.round(Math.abs(n)).toLocaleString("en-US")}`;
 const cut = (s: string | null | undefined, n: number) => (s ?? "").slice(0, n);
@@ -141,7 +141,7 @@ export function statementsCard(st: Statements, lines: BookLine[], entries: Split
     confidence: Math.abs(odd) >= 100 ? { level: "medium", note: `待核对 ${yuan(odd)}` } : { level: "high" },
     metrics,
     chart: fall,
-    ...(chron.length ? { charts: [{ label: "每月净利润", unit: "¥", points: chron.map((m) => Math.round(m.net * 100) / 100), labels: chron.map((m) => month(m.month)),
+    ...(chron.length ? { charts: [{ label: "每月净利润", unit: "¥", picks: true, points: chron.map((m) => Math.round(m.net * 100) / 100), labels: chron.map((m) => month(m.month)),
       details: chron.map((m) => ({ rows: monthRows(m), note: cut(`${month(m.month)}：利润表、每张账单、每台算清的车`, 80) })) }] } : {}),
   };
 }
