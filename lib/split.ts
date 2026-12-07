@@ -11,7 +11,13 @@ export const COST_CATEGORIES = ["进货", "运费", "快递"];   // what the boo
 // Running the business, not one car (owner 2026-12-06: 大模型、百炼 token、服务器 all count, all Driftae's): a 垫付 in one
 // of these is a 运营费用, taken off the month's 毛利 to give 净利润.
 export const OPEX_CATEGORIES = ["AI", "服务器", "软件", "广告", "其他"];
-export const CATEGORIES = [...COST_CATEGORIES, ...OPEX_CATEGORIES];
+// 囤货 (owner 2026-12-07, 闪正 bought ¥5,000 of cars ahead of sales): cars paid for and not sold yet. Not a sale's cost
+// and not a 运营费用: an asset on the 资产负债表 (lib/statements.ts). Before the category existed it was written as 进货
+// with 囤货 in 说明, which counts the same.
+export const STOCK_BUY = "囤货";
+export const CATEGORIES = [...COST_CATEGORIES, STOCK_BUY, ...OPEX_CATEGORIES];
+export const isStockBuy = (e: SplitEntry) => !e.voided && e.kind === "advance"
+  && (e.category === STOCK_BUY || (e.category === "进货" && (e.what ?? "").includes(STOCK_BUY)));
 export const isOpex = (e: SplitEntry) => !e.voided && e.kind === "advance" && OPEX_CATEGORIES.includes(e.category ?? "");
 
 export type SplitEntry = {
@@ -43,7 +49,7 @@ export function splitReport(rows: SplitEntry[], salesIn: number, costsInBooks: n
     const sales = who === SALES_ACCOUNT ? r2(salesIn) : 0;
     return { who, name: PEOPLE[who], capital, advance, sent, received, sales, balance: r2(advance + sent - received - sales) };
   });
-  const named = sum((e) => e.kind === "advance" && COST_CATEGORIES.includes(e.category ?? ""));
+  const named = sum((e) => e.kind === "advance" && COST_CATEGORIES.includes(e.category ?? "") && !isStockBuy(e));
   return { people, sales_in: r2(salesIn), costs_in_books: r2(costsInBooks), costs_named: named,
     costs_unnamed: r2(Math.max(0, costsInBooks - named)), entries: rows };
 }

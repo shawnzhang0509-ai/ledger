@@ -23,7 +23,7 @@ export async function loadBooksWith() {
   const report = withOpex(booksReport((orders || []).map((o) => normalizeOrderInput(o)), new Date(), stock), bills);
   const first = [...report.lines.map((l) => l.dateSold), ...(bills ?? []).map((e) => e.day)].filter(Boolean).sort()[0];
   const rates = first && bills ? await cnyPerNzdSince(first) : null;   // without the 分账 records there are no 换汇 to count
-  return { books: { ...report, cny: rates ? cnyView(report.lines, report.months, bills!, rates) : null }, bills, rates };
+  return { books: { ...report, cny: rates ? cnyView(report.lines, report.months, bills!, rates) : null }, bills, rates, stock };
 }
 
 export async function loadStockReport() {
