@@ -54,6 +54,7 @@ function BooksContent() {
             <a href="/orders" className="text-slate-500 hover:text-slate-800">订单</a>
             <a href="/stock" className="text-slate-500 hover:text-slate-800">库存</a>
             <a href="/split" className="text-slate-500 hover:text-slate-800">分账</a>
+            <a href="/report" className="text-slate-500 hover:text-slate-800">报表</a>
             <a href="/ops" className="text-slate-500 hover:text-slate-800">运营看板</a>
             <button onClick={load} className="flex items-center gap-1 text-slate-500 hover:text-slate-800"><RefreshCw className="w-4 h-4" />刷新</button>
           </div>
@@ -143,7 +144,6 @@ function BooksContent() {
 
 // 人民币本位 (lib/fx.ts): each sale at its own day's rate, each 换汇 at what it really fetched, the difference 汇兑损益.
 function Yuan({ v }: { v: NonNullable<BooksReport["cny"]> }) {
-  const h = v.held;
   return (
     <Box title="🇨🇳 人民币本位（净利润 = 车的利润 − 运营费用 + 汇兑损益）">
       <div className="overflow-x-auto -mx-4 px-4">
@@ -162,11 +162,7 @@ function Yuan({ v }: { v: NonNullable<BooksReport["cny"]> }) {
           </tbody>
         </table>
       </div>
-      <div className="grid sm:grid-cols-3 gap-3 mt-4 text-sm">
-        <div className="rounded-lg bg-slate-50 p-3">💵 还没换的纽币 <b>{money(h.nzd)}</b>{h.bookRate != null && <span className="block text-slate-500">记账汇率 {h.bookRate}（卖车那几天的平均）</span>}</div>
-        <div className="rounded-lg bg-slate-50 p-3">📈 今天换能拿 <b>{yuan(h.worth)}</b><span className="block text-slate-500">今天汇率 {h.todayRate}（{v.rateDay}）</span></div>
-        <div className="rounded-lg bg-slate-50 p-3">💱 还没换的汇兑损益 <b className={tone(h.unrealized)}>{yuan(h.unrealized)}</b><span className="block text-slate-500">换了才算数，不进上面的净利润</span></div>
-      </div>
+      <a href="/report" className="inline-block mt-4 text-sm text-blue-700 hover:underline">📊 完整的利润表和资产负债表（人民币）→</a>
       {v.exchanges.length > 0 && (
         <ul className="mt-4 text-sm divide-y divide-slate-100">
           {v.exchanges.map((x) => (

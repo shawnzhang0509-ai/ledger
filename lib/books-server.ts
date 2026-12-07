@@ -13,12 +13,17 @@ export async function loadStock() {
 }
 
 export async function loadBooks() {
+  return (await loadBooksWith()).books;
+}
+
+/** The books, the 分账 records they read (null when that database is down) and the daily rates (null when unreachable). */
+export async function loadBooksWith() {
   const [orders, stock, bills] = await Promise.all([getKvClient().get<Order[]>(ORDERS_KEY), loadStock(),
     loadSplitEntries().catch(() => null)]);   // the books still open when the 分账 database doesn't
   const report = withOpex(booksReport((orders || []).map((o) => normalizeOrderInput(o)), new Date(), stock), bills);
   const first = [...report.lines.map((l) => l.dateSold), ...(bills ?? []).map((e) => e.day)].filter(Boolean).sort()[0];
   const rates = first && bills ? await cnyPerNzdSince(first) : null;   // without the 分账 records there are no 换汇 to count
-  return { ...report, cny: rates ? cnyView(report.lines, report.months, bills!, rates) : null };
+  return { books: { ...report, cny: rates ? cnyView(report.lines, report.months, bills!, rates) : null }, bills, rates };
 }
 
 export async function loadStockReport() {
