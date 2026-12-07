@@ -144,13 +144,15 @@ function BooksContent() {
 
 // 人民币本位 (lib/fx.ts): each sale at its own day's rate, each 换汇 at what it really fetched, the difference 汇兑损益.
 function Yuan({ v }: { v: NonNullable<BooksReport["cny"]> }) {
-  // 还没换的纽币 at today's rate, as the 报表 has it (lib/statements.ts): in this month's 汇兑 and 净利润, so the two agree
-  const [held, setHeld] = useState<{ month: string; nzd: number; fx: number; rate: number } | null>(null);
+  // 未实现汇兑损益, as the 报表 has it (lib/statements.ts: the NZD held, re-valued each Monday and Thursday): in each
+  // month's 汇兑 and 净利润, so the two agree
+  const [held, setHeld] = useState<{ by: Record<string, number>; nzd: number; fx: number; rate: number; day: string } | null>(null);
   useEffect(() => {
     fetch("/api/orders/statements").then((r) => (r.ok ? r.json() : null))
-      .then((s) => s?.held?.fx && setHeld({ month: s.asOf.slice(0, 7), nzd: s.held.nzd, fx: s.held.fx, rate: s.rate })).catch(() => {});
+      .then((s) => s?.held && setHeld({ by: Object.fromEntries(s.income.months.map((m: { month: string; fxHeld: number }) => [m.month, m.fxHeld])),
+        nzd: s.held.nzd, fx: s.held.fx, rate: s.rate, day: s.rateDay })).catch(() => {});
   }, []);
-  const extra = (month: string) => (held && held.month === month ? held.fx : 0);
+  const extra = (month: string) => held?.by[month] ?? 0;
   return (
     <Box title="🇨🇳 人民币本位（净利润 = 车的利润 − 运营费用 + 汇兑损益）">
       <div className="overflow-x-auto -mx-4 px-4">
@@ -170,7 +172,7 @@ function Yuan({ v }: { v: NonNullable<BooksReport["cny"]> }) {
         </table>
       </div>
       {held && (
-        <p className="mt-3 text-sm">💱 还没换的纽币 {money(held.nzd)}，按今天汇率 {held.rate} 汇兑损益 <span className={`font-medium ${tone(held.fx)}`}>{yuan(held.fx)}</span>，算在本月</p>
+        <p className="mt-3 text-sm">💱 还没换的纽币 {money(held.nzd)}，按 {held.day.slice(5)} 的 spot {held.rate} 重估（每周一、四），未实现汇兑损益累计 <span className={`font-medium ${tone(held.fx)}`}>{yuan(held.fx)}</span>，按月算进上面的汇兑；换了汇就变成已实现</p>
       )}
       <a href="/report" className="inline-block mt-4 text-sm text-blue-700 hover:underline">📊 完整的利润表和资产负债表（人民币）→</a>
       {v.exchanges.length > 0 && (

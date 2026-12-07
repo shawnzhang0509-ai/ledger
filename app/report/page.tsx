@@ -12,7 +12,7 @@ const yuan = (n: number) => `${n < 0 ? "−" : ""}¥${Math.abs(n).toLocaleString
 const tone = (n: number) => (n < 0 ? "text-rose-600" : "");
 const ROWS: [keyof IncomeMonth, string, -1 | 1 | 0][] = [
   ["revenue", "营业收入（售价 + 运费）", 1], ["purchase", "进货", -1], ["air", "空运", -1], ["courier", "快递", -1],
-  ["fee", "Trade Me 费", -1], ["gp", "毛利", 0], ["opex", "运营费用", -1], ["fx", "汇兑损益（已换）", 1], ["fxHeld", "汇兑损益（还没换的纽币）", 1], ["net", "净利润", 0],
+  ["fee", "Trade Me 费", -1], ["gp", "毛利", 0], ["opex", "运营费用", -1], ["fx", "已实现汇兑损益（换汇）", 1], ["fxHeld", "未实现汇兑损益（周一、四重估）", 1], ["net", "净利润", 0],
 ];
 
 export default function ReportPage() {
@@ -49,7 +49,7 @@ function ReportContent() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">报表 · 人民币</h1>
-            <p className="text-slate-500 text-sm mt-1">卖车按当天汇率 · 换汇按实际汇率 · 还没换的纽币按今天 {s.rate}（{s.rateDay}）</p>
+            <p className="text-slate-500 text-sm mt-1">卖车按当天汇率 · 换汇按实际汇率 · 还没换的纽币每周一、四按 spot 重估，最近一次 {s.rateDay} {s.rate}</p>
           </div>
           <div className="flex flex-wrap items-center gap-4 text-sm">
             {me && <span className="text-slate-700">👤 {me}</span>}
@@ -126,7 +126,7 @@ function ReportContent() {
             </div>
           </div>
           </details>
-          <p className="text-xs text-slate-500 mt-4">基本是 dropshipping：公司的东西主要是钱（纽币在谁手上、换来的人民币），加上提前买的囤货；欠的是合伙人的垫付。资产 = 负债 + 净资产。都按发生那天的汇率，只有还没换的纽币按今天。</p>
+          <p className="text-xs text-slate-500 mt-4">基本是 dropshipping：公司的东西主要是钱（纽币在谁手上、换来的人民币），加上提前买的囤货；欠的是合伙人的垫付。资产 = 负债 + 净资产。都按发生那天的汇率，只有还没换的纽币按最近一次重估的 spot（每周一、四）。</p>
         </section>
       </div>
     </div>
