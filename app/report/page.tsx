@@ -5,6 +5,7 @@ import { AuthGate } from "@/components/auth-gate";
 import type { BsLine, IncomeMonth, Statements } from "@/lib/statements";
 import { RefreshCw } from "lucide-react";
 import { BalanceBars, MonthBars, Waterfall } from "./charts";
+import { Tiles } from "./tiles";
 
 // 报表 in yuan (lib/statements.ts): 利润表 by month and 资产负债表 today. The same numbers the bots send as a picture.
 const yuan = (n: number) => `${n < 0 ? "−" : ""}¥${Math.abs(n).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -28,6 +29,8 @@ function ReportContent() {
   const [n, setN] = useState(4);
   const [period, setPeriod] = useState("累计");
   const [detail, setDetail] = useState(false);
+  const [me, setMe] = useState<string | null>(null);
+  useEffect(() => { fetch("/api/auth").then((r) => r.json()).then((d) => setMe(d.name ?? null)).catch(() => {}); }, []);
   const load = () => {
     setError(null);
     fetch("/api/orders/statements")
@@ -49,18 +52,14 @@ function ReportContent() {
             <p className="text-slate-500 text-sm mt-1">卖车按当天汇率 · 换汇按实际汇率 · 还没换的纽币按今天 {s.rate}（{s.rateDay}）</p>
           </div>
           <div className="flex flex-wrap items-center gap-4 text-sm">
+            {me && <span className="text-slate-700">👤 {me}</span>}
             <a href="/books" className="text-slate-500 hover:text-slate-800">账本</a>
             <a href="/split" className="text-slate-500 hover:text-slate-800">分账</a>
             <button onClick={load} className="flex items-center gap-1 text-slate-500 hover:text-slate-800"><RefreshCw className="w-4 h-4" />刷新</button>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <Kpi label="累计净利润" value={yuan(s.income.total.net)} />
-          <Kpi label={`本月净利润（${s.income.months[0]?.month ?? "—"}）`} value={s.income.months[0] ? yuan(s.income.months[0].net) : "—"} />
-          <Kpi label="资产" value={yuan(b.assetsTotal)} />
-          <Kpi label="净资产（资产 − 负债）" value={yuan(b.equityTotal)} />
-        </div>
+        <Tiles />
 
         <section className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
@@ -148,15 +147,6 @@ function Side({ title, lines, total, empty }: { title: string; lines: BsLine[]; 
         ))}
         <li className="py-2 flex justify-between font-semibold"><span>合计</span><span className={tone(total)}>{yuan(total)}</span></li>
       </ul>
-    </div>
-  );
-}
-
-function Kpi({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
-      <div className="text-sm text-slate-500 mb-2">{label}</div>
-      <div className={`text-2xl font-bold ${value.startsWith("−") ? "text-rose-600" : "text-slate-900"}`}>{value}</div>
     </div>
   );
 }

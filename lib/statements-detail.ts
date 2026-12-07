@@ -1,0 +1,80 @@
+import type { BookLine } from "@/lib/books";
+import { OPEX_CATEGORIES, PEOPLE, type Person, type SplitEntry } from "@/lib/split";
+import type { Statements } from "@/lib/statements";
+
+// The 报表's eight numbers, each with the rows behind it (owner 2026-12-07: 点开的卡片可以继续点开看详情，比如收入就可以
+// 看收入的详情; then: ledger 里面的和 brain 聊天里面的差不多). One source for both: /report draws them as tiles, and the
+// bots post the same as a brain report card (`dt orders statements --brain`), so the two can't disagree. Fits brain's
+// limits: ≤ 8 numbers, ≤ 30 rows, row label ≤ 60, value ≤ 20, line ≤ 60, photo https ≤ 300, note ≤ 80; no empty text.
+
+export type DetailRow = { label: string; value?: string; sub?: string; flag?: boolean; image?: string };
+export type DetailMetric = { label: string; value: number; unit: "¥"; good: "up" | "none"; detail: { rows: DetailRow[]; note?: string } };
+export type StatementsCard = {
+  title: string; text: string; period?: string; confidence: { level: "high" | "medium"; note?: string };
+  metrics: DetailMetric[]; chart: { label: string; points: number[]; labels: string[] } | null; link?: string;
+};
+
+const yuan = (n: number) => `${n < 0 ? "−" : ""}¥${Math.round(Math.abs(n)).toLocaleString("en-US")}`;
+const cut = (s: string | null | undefined, n: number) => (s ?? "").slice(0, n);
+const month = (m: string) => `${Number(m.slice(5))}月`;
+
+function row(label: string, value?: string, sub?: string, flag?: boolean, image?: string | null): DetailRow {
+  const r: DetailRow = { label: cut(label, 60) || "—" };
+  if (value) r.value = cut(value, 20);
+  if (sub) r.sub = cut(sub, 60);
+  if (flag) r.flag = true;
+  if (image && image.startsWith("https://") && image.length <= 300) r.image = image;
+  return r;
+}
+
+export function statementsCard(st: Statements, lines: BookLine[], entries: SplitEntry[], photo: (model: string) => string | null): StatementsCard {
+  const t = st.income.total, months = st.income.months, b = st.balance;
+  const rateOf = (l: BookLine) => (l.rate > 0 ? l.rate : st.rate);
+  const sales = lines.filter((l) => l.complete && l.dateSold).sort((a, c) => c.dateSold.localeCompare(a.dateSold)).slice(0, 30);
+
+  const revenue = sales.map((l) => row(l.model || l.orderId, yuan((l.price + l.shipping) * rateOf(l)),
+    `${l.dateSold.slice(5, 10)} · 售价 $${l.price} + 运费 $${l.shipping} · 汇率 ${rateOf(l)}`, false, photo(l.model)));
+  const gp = sales.map((l) => {
+    const r = rateOf(l), buy = l.cny > 0 ? l.cny : l.purchase * r, g = (l.gp + l.purchase) * r - buy;
+    return row(l.model || l.orderId, yuan(g), `进货 ${yuan(buy)} · 空运 ${yuan(l.air * r)} · 快递 ${yuan(l.courier * r)} · Trade Me ${yuan(l.fee * r)}`,
+      g < 0, photo(l.model));
+  });
+  const bills = entries.filter((e) => !e.voided && e.kind === "advance" && OPEX_CATEGORIES.includes(e.category ?? ""))
+    .sort((a, c) => c.day.localeCompare(a.day)).slice(0, 30)
+    .map((e) => row(e.what || e.category!, `−${e.cny != null ? `¥${Math.round(e.cny).toLocaleString("en-US")}` : `$${e.nzd.toFixed(2)}`}`,
+      `${e.day.slice(5)} · ${e.category} · ${PEOPLE[e.who as Person] ?? e.who}付`));
+  const net = months.slice(0, 30).map((m) => row(month(m.month), yuan(m.net),
+    `毛利 ${yuan(m.gp)} − 运营 ${yuan(m.opex)}${m.fx ? ` + 汇兑 ${yuan(m.fx)}` : ""}${m.open ? ` · ${m.open} 单没算清` : ""}`, m.net < 0));
+  const now = months[0];
+  const thisMonth = now ? [
+    ...([["收入", now.revenue], ["进货", -now.purchase], ["空运", -now.air], ["快递", -now.courier], ["Trade Me", -now.fee], ["毛利", now.gp]] as const)
+      .map(([k, v]) => row(k, yuan(v))),
+    ...Object.entries(now.opexBy).map(([k, v]) => row(`运营费用 · ${k}`, yuan(-v))),
+    ...(now.fx ? [row("汇兑损益", yuan(now.fx))] : []),
+  ] : [];
+  const side = (ls: Statements["balance"]["assets"], flag: (label: string, v: number) => boolean = () => false) =>
+    ls.map((l) => row(l.label, yuan(l.cny), l.note || (l.nzd ? `NZ$${l.nzd.toFixed(2)}` : undefined), flag(l.label, l.cny)));
+  const odd = b.equity.find((l) => l.label.includes("待核对"))?.cny ?? 0;
+  const metric = (label: string, value: number, rows: DetailRow[], note: string, good: "up" | "none" = "up"): DetailMetric =>
+    ({ label: cut(label, 30), value: Math.round(value * 100) / 100, unit: "¥", good, detail: { rows, note: cut(note, 80) } });
+  const metrics = [
+    metric("收入", t.revenue, revenue, `算清的 ${t.sales} 单，卖车那天的汇率；没算清的 ${t.open} 单不在内`),
+    metric("毛利", t.gp, gp, "收入 − 进货 − 空运 − 快递 − Trade Me 费，每单"),
+    metric("运营费用", t.opex, bills, "AI、服务器、软件、广告、其他：分账里记的每张账单", "none"),
+    metric("累计净利润", t.net, net, "每个月：毛利 − 运营费用 + 汇兑损益"),
+    ...(now ? [metric(`本月净利润（${month(now.month)}）`, now.net, thisMonth,
+      `${now.sales} 单算清${now.open ? `，${now.open} 单没算清不在内` : ""}`)] : []),
+    metric("资产", b.assetsTotal, side(b.assets), "纽币按今天汇率，其他按发生那天", "none"),
+    metric("负债", b.liabilitiesTotal, side(b.liabilities), "欠合伙人的垫付", "none"),
+    metric("净资产", b.equityTotal, side(b.equity, (label, v) => label.includes("待核对") && Math.abs(v) >= 100), "资产 − 负债 = 下面几项加起来"),
+  ].slice(0, 8);
+  const chron = months.slice(0, 12).reverse();
+  return {
+    title: "Driftae 报表 · 人民币",
+    text: cut(`累计净利润 ${yuan(t.net)}，净资产 ${yuan(b.equityTotal)}${t.open ? `；${t.open} 单还没算清` : ""}`, 200),
+    ...(chron.length ? { period: `${chron[0].month} ~ ${chron[chron.length - 1].month}` } : {}),
+    confidence: Math.abs(odd) >= 100 ? { level: "medium", note: `待核对 ${yuan(odd)}` } : { level: "high" },
+    metrics,
+    chart: chron.length ? { label: "每月净利润", points: chron.map((m) => Math.round(m.net * 100) / 100), labels: chron.map((m) => month(m.month)) } : null,
+  };
+}

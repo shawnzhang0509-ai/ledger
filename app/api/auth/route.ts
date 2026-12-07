@@ -8,7 +8,9 @@ import {
   passwordRole,
   recordFailedLogin,
   sessionRole,
+  sessionWho,
 } from "@/lib/session";
+import { PEOPLE } from "@/lib/split";
 
 export async function GET(request: NextRequest) {
   if (!process.env.APP_PASSWORD) {
@@ -19,7 +21,8 @@ export async function GET(request: NextRequest) {
   }
 
   const role = sessionRole(request);
-  return NextResponse.json({ authenticated: role !== null, role });
+  const who = sessionWho(request);
+  return NextResponse.json({ authenticated: role !== null, role, who, name: who ? PEOPLE[who] : null });
 }
 
 export async function POST(request: NextRequest) {

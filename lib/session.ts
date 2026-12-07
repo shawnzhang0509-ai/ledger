@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "crypto";
 import { NextRequest } from "next/server";
 import { getKvClient } from "@/lib/kv";
+import { PEOPLE, type Person } from "@/lib/split";
 
 export const SESSION_COOKIE = "session";
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
@@ -41,11 +42,11 @@ export function passwordRole(input: unknown): Role | null {
   return null;
 }
 
-/** A signed, expiring token naming the role. The cookie never holds a password. */
-export function createSessionToken(role: Role, exp = Math.floor(Date.now() / 1000) + SESSION_MAX_AGE): string | null {
+/** A signed, expiring token naming the role (and, signed in from brain, the person). The cookie never holds a password. */
+export function createSessionToken(role: Role, exp = Math.floor(Date.now() / 1000) + SESSION_MAX_AGE, who?: Person): string | null {
   const key = signingKey();
   if (!key) return null;
-  const payload = `${exp}:${role}`;
+  const payload = who ? `${exp}:${role}:${who}` : `${exp}:${role}`;
   return `${payload}.${sign(payload, key)}`;
 }
 
@@ -59,6 +60,15 @@ export const LINK_MAX_DAYS = 8;
 function linkKey(): Buffer | null {
   const token = process.env.METRICS_PUSH_TOKEN;
   return token ? sha256(`view-link:${token}`) : null;
+}
+
+/** A link with a 7-day pass to one of the team's pages, as the bots sign them (dt `_ops_link`), for a card the ledger
+ *  makes itself. null without METRICS_PUSH_TOKEN. */
+export function viewLink(origin: string, role: Role, to: string, days = 7): string | null {
+  const key = linkKey();
+  if (!key) return null;
+  const payload = `${Math.floor(Date.now() / 1000) + days * 86400}:${role}`;
+  return `${origin}/api/auth/link?t=${encodeURIComponent(`${payload}.${sign(payload, key)}`)}&to=${encodeURIComponent(to)}`;
 }
 
 /** The pass's expiry (unix seconds) and role when it is genuine and unexpired; otherwise null. */
@@ -109,6 +119,43 @@ export function sessionRole(request: NextRequest): Role | null {
   if (!key) return null;
   return cookieRole(key, request.cookies.get(SESSION_COOKIE)?.value)
     ?? cookieRole(key, request.cookies.get(LINK_COOKIE)?.value);
+}
+
+/** Who is signed in, when they came from brain (owner 2026-12-07: 用自己的账号…直接进，比如我就是道长); null for the
+ *  shared password, a link pass, or the bots. */
+export function sessionWho(request: NextRequest): Person | null {
+  const key = signingKey();
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  if (!key || !token || !cookieRole(key, token)) return null;
+  const who = token.split(".")[0].split(":")[2];
+  return who && who in PEOPLE ? (who as Person) : null;
+}
+
+// Signed in from brain (owner 2026-12-07: 从 Brain 直接进): brain's Driftae company has a 账本 tab that opens /brain with a
+// 2-minute ticket after # (never in a server log): base64url({w, m, name, exp}) + "." + HMAC-SHA256 with BRAIN_LINK_SECRET,
+// the same value in brain's /etc/brain.env and here (brain lib/apps.ts, as for 天时). The ticket's name is the person.
+export const BRAIN_NAMES: Record<string, Person> = { Shawn: "shawn", 道长: "shawn", 闪正: "wife", Stella: "stella" };
+
+export function brainTicket(t: unknown, now = Date.now()): { person: Person; name: string } | null {
+  const secret = process.env.BRAIN_LINK_SECRET;
+  if (!secret || typeof t !== "string") return null;
+  const [p, mac] = t.split(".");
+  if (!p || !mac) return null;
+  const expected = Buffer.from(createHmac("sha256", secret).update(p).digest("base64url"));
+  const given = Buffer.from(mac);
+  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
+  let body: { w?: number; name?: string; exp?: number };
+  try {
+    body = JSON.parse(Buffer.from(p, "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+  const secs = now / 1000;
+  if (!(Number(body.exp) > secs) || Number(body.exp) > secs + 300) return null;
+  const ws = process.env.LEDGER_BRAIN_WORKSPACE;   // brain's Driftae company, when set: another company's ticket can't open the books
+  if (ws && Number(ws) !== Number(body.w)) return null;
+  const person = BRAIN_NAMES[String(body.name ?? "").trim()];
+  return person ? { person, name: String(body.name) } : null;
 }
 
 /** Orders (customer names, costs) are admin-only. */
