@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AuthGate } from "@/components/auth-gate";
 import type { BsLine, IncomeMonth, Statements } from "@/lib/statements";
 import { RefreshCw } from "lucide-react";
+import { BalanceBars, MonthBars, Waterfall } from "./charts";
 
 // 报表 in yuan (lib/statements.ts): 利润表 by month and 资产负债表 today. The same numbers the bots send as a picture.
 const yuan = (n: number) => `${n < 0 ? "−" : ""}¥${Math.abs(n).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -25,6 +26,8 @@ function ReportContent() {
   const [s, setS] = useState<Statements | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [n, setN] = useState(4);
+  const [period, setPeriod] = useState("累计");
+  const [detail, setDetail] = useState(false);
   const load = () => {
     setError(null);
     fetch("/api/orders/statements")
@@ -60,8 +63,23 @@ function ReportContent() {
         </div>
 
         <section className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
-          <h2 className="font-semibold text-slate-800 mb-3">📈 利润表</h2>
-          <div className="overflow-x-auto -mx-4 px-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h2 className="font-semibold text-slate-800">📈 利润表 · 每 100 块收入去了哪</h2>
+            <div className="flex flex-wrap gap-1.5 text-sm">
+              {[s.income.total, ...s.income.months.slice(0, 5)].map((m) => (
+                <button key={m.month} onClick={() => setPeriod(m.month)}
+                  className={`px-3 py-1 rounded-full border ${period === m.month ? "bg-slate-900 text-white border-slate-900" : "border-slate-300 text-slate-600"}`}>
+                  {m.month === "累计" ? "累计" : `${m.month.slice(5)}月`}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Waterfall m={[s.income.total, ...s.income.months].find((m) => m.month === period) ?? s.income.total} />
+          <h3 className="text-sm font-semibold text-slate-600 mt-4">每月净利润（浅色 = 毛利，* = 有没算清的单，点一下看那个月）</h3>
+          <MonthBars months={s.income.months} pick={period} on={setPeriod} />
+          <button onClick={() => setDetail(!detail)} className="mt-2 text-sm text-blue-700">{detail ? "收起明细表" : "看明细表"}</button>
+          {detail && (<>
+          <div className="overflow-x-auto -mx-4 px-4 mt-2">
             <table className="w-full text-sm whitespace-nowrap">
               <thead>
                 <tr className="text-left text-slate-500 border-b">
@@ -92,19 +110,24 @@ function ReportContent() {
             </table>
           </div>
           {s.income.months.length > n && <button onClick={() => setN(n + 6)} className="mt-3 text-sm text-blue-700">看更早的月份</button>}
+          </>)}
           <p className="text-xs text-slate-500 mt-3">只算成本填齐的单（没算清的在「账本」补）。进货按实际付的人民币；运营费用 = 分账里的 AI、服务器、软件、广告、其他。</p>
         </section>
 
         <section className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
-          <h2 className="font-semibold text-slate-800 mb-3">⚖️ 资产负债表（今天）</h2>
-          <div className="grid lg:grid-cols-2 gap-6">
+          <h2 className="font-semibold text-slate-800 mb-4">⚖️ 资产负债表（今天）</h2>
+          <BalanceBars b={b} />
+          <details className="mt-4">
+          <summary className="text-sm text-blue-700 cursor-pointer">看明细表</summary>
+          <div className="grid lg:grid-cols-2 gap-6 mt-3">
             <Side title="资产" lines={b.assets} total={b.assetsTotal} />
             <div className="space-y-6">
               <Side title="负债" lines={b.liabilities} total={b.liabilitiesTotal} empty="不欠谁" />
               <Side title="所有者权益" lines={b.equity} total={b.equityTotal} />
             </div>
           </div>
-          <p className="text-xs text-slate-500 mt-4">Dropshipping，没有库存：公司的东西就是钱（纽币在谁手上、换来的人民币），欠的是合伙人的垫付。资产 = 负债 + 所有者权益。</p>
+          </details>
+          <p className="text-xs text-slate-500 mt-4">基本是 dropshipping：公司的东西主要是钱（纽币在谁手上、换来的人民币），加上提前买的囤货；欠的是合伙人的垫付。资产 = 负债 + 净资产。都按发生那天的汇率，只有还没换的纽币按今天。</p>
         </section>
       </div>
     </div>
