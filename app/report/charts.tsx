@@ -11,13 +11,16 @@ const short = (n: number) => {
 };
 const C = { in: "#3b82f6", cost: "#f43f5e", total: "#10b981", loss: "#e11d48", grid: "#e2e8f0", ink: "#334155", sub: "#94a3b8" };
 
-/** 收入 → each cost down → 毛利 → 运营费用 → 汇兑 → 净利润. */
+/** 收入 → each cost down → 毛利 → 运营费用 → 汇兑 → 净利润. Each bar opens the rows behind it (owner 2026-12-07: 我点瀑布的
+ *  那个收入，就可以跳到账本页): the sales on /books, the bills on /split, this page's 利润表 for the totals. */
 export function Waterfall({ m }: { m: IncomeMonth }) {
-  type Step = { label: string; v: number; total?: boolean };
+  type Step = { label: string; v: number; total?: boolean; href: string };
+  const sales = "/books#lines";
   const steps: Step[] = [
-    { label: "收入", v: m.revenue, total: true }, { label: "进货", v: -m.purchase }, { label: "空运", v: -m.air },
-    { label: "快递", v: -m.courier }, { label: "Trade Me", v: -m.fee }, { label: "毛利", v: m.gp, total: true },
-    { label: "运营费用", v: -m.opex }, { label: "汇兑", v: m.fx + m.fxHeld }, { label: "净利润", v: m.net, total: true },
+    { label: "收入", v: m.revenue, total: true, href: sales }, { label: "进货", v: -m.purchase, href: sales }, { label: "空运", v: -m.air, href: sales },
+    { label: "快递", v: -m.courier, href: sales }, { label: "Trade Me", v: -m.fee, href: sales }, { label: "毛利", v: m.gp, total: true, href: sales },
+    { label: "运营费用", v: -m.opex, href: "/split" }, { label: "汇兑", v: m.fx + m.fxHeld, href: "/books#lines" },
+    { label: "净利润", v: m.net, total: true, href: "#income" },
   ];
   const W = 720, H = 260, top = 24, bottom = 40, colW = W / steps.length, barW = colW * 0.62;
   let run = 0;
@@ -37,14 +40,15 @@ export function Waterfall({ m }: { m: IncomeMonth }) {
         const fill = b.total ? (b.v < 0 ? C.loss : i === 0 ? C.in : C.total) : b.v < 0 ? C.cost : C.total;
         const next = bars[i + 1];
         return (
-          <g key={b.label}>
+          <a key={b.label} href={b.href} className="cursor-pointer hover:opacity-80" aria-label={`${b.label} 明细`}>
+            <rect x={i * colW} y={0} width={colW} height={H} fill="transparent" />
             {next && !next.total && <line x1={x + barW} x2={x + colW} y1={y(b.to)} y2={y(b.to)} stroke={C.sub} strokeDasharray="3 3" />}
             <rect x={x} y={y1} width={barW} height={h} rx={4} fill={fill} opacity={b.v ? 1 : 0.25} />
             <text x={x + barW / 2} y={y1 - 6} textAnchor="middle" fontSize={13} fontWeight={b.total ? 700 : 500} fill={C.ink}>
               {b.v ? short(b.v) : "—"}
             </text>
             <text x={x + barW / 2} y={H - 14} textAnchor="middle" fontSize={13} fill={b.total ? C.ink : C.sub} fontWeight={b.total ? 600 : 400}>{b.label}</text>
-          </g>
+          </a>
         );
       })}
     </svg>

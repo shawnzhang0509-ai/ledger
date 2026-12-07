@@ -74,7 +74,8 @@ function ReportContent() {
             </div>
           </div>
           <Waterfall m={[s.income.total, ...s.income.months].find((m) => m.month === period) ?? s.income.total} />
-          <h3 className="text-sm font-semibold text-slate-600 mt-4">每月净利润（浅色 = 毛利，* = 有没算清的单，点一下看那个月）</h3>
+          <p className="text-xs text-slate-500 mt-1">👆 点每一格看明细：收入和成本 → 账本逐单，运营费用 → 分账，汇兑 → 每台车的汇兑，净利润 → 下面的每月净利润</p>
+          <h3 id="income" className="scroll-mt-4 text-sm font-semibold text-slate-600 mt-4">每月净利润（浅色 = 毛利，* = 有没算清的单，点一下看那个月）</h3>
           <MonthBars months={s.income.months} pick={period} on={setPeriod} />
           <button onClick={() => setDetail(!detail)} className="mt-2 text-sm text-blue-700">{detail ? "收起明细表" : "看明细表"}</button>
           {detail && (<>

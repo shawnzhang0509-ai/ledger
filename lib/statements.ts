@@ -16,14 +16,20 @@ export type IncomeMonth = {
                     // owner 2026-12-07: 汇率每周取两次 spot rate 就行了); each month the change since the last month's
 };
 export type BsLine = { label: string; cny: number; nzd?: number; note?: string };
+/** One car's NZD (or a partner's 出资) in the business's NZD, first in first out: what is still held carries 未实现
+ *  汇兑损益 at the last re-valuation's spot; what was spent or changed has realised its 汇兑损益, at the rate all the
+ *  spent NZD averaged. The rows add up to the 利润表's 已实现 and 未实现. */
+export type FxCar = { id: string; label: string; day: string; nzd: number; rate: number; held: number; realized: number; unrealized: number };
 export type Statements = {
   asOf: string; rate: number; rateDay: string;        // the last re-valuation's spot rate (Mon / Thu), for everything still in NZD
   held: { nzd: number; fx: number };                  // the NZD not yet changed, and its 未实现汇兑损益 so far
+  fxCars: { rows: FxCar[]; spentNzd: number; spentRate: number | null; other: { realized: number; unrealized: number } };
   income: { months: IncomeMonth[]; total: IncomeMonth };
   balance: { assets: BsLine[]; liabilities: BsLine[]; equity: BsLine[]; assetsTotal: number; liabilitiesTotal: number; equityTotal: number };
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
+const yuanS = (n: number) => `${n < 0 ? "−" : ""}¥${Math.abs(n).toFixed(2)}`;
 const blank = (month: string): IncomeMonth => ({ month, sales: 0, open: 0, revenue: 0, purchase: 0, air: 0, courier: 0, fee: 0, gp: 0,
   opex: 0, opexBy: {}, fx: 0, fxHeld: 0, net: 0 });
 
@@ -131,34 +137,65 @@ export function statements(books: BooksReport, rows: SplitEntry[], split: SplitR
   // 未实现汇兑损益 (owner 2026-12-07: 没换也要计入未实现汇兑损益，换了就要进已实现汇兑损益): the NZD held, at the last
   // re-valuation's spot, less what it was booked at. Each month's 利润表 gets the change since the month before (its
   // last Monday or Thursday); a 换汇 takes its NZD out at the real rate, as 已实现 (lib/fx.ts), and its part here goes.
-  const unrealized = r2(nzdCash * rate - cashBook);
+  // FIFO (owner 2026-12-07: 每一个车…也应该有汇兑损益…加起来就和利润表的汇兑损益一样): the NZD held is the newest
+  // cars' (and 出资's), each at the rate it was booked at; the rest of the moves (spent on costs, changed) realised
+  const layersTo = (upTo: string | null) => [
+    ...books.lines.map((l) => ({ id: l.orderId, label: l.model || l.orderId, day: (l.dateSold || today).slice(0, 10),
+      nzd: l.price + l.shipping - l.fee, rate: lineRate(l) })),
+    ...live.filter((e) => e.kind === "capital" && e.nzd > 0).map((e) => ({ id: `capital:${e.id}`, label: "出资", day: e.day,
+      nzd: e.nzd, rate: hist(e) / e.nzd })),
+  ].filter((x) => x.nzd > 0 && (!upTo || x.day <= upTo)).sort((a, b) => a.day.localeCompare(b.day) || a.id.localeCompare(b.id));
+  const fifo = (upTo: string | null, held: number) => {
+    let left = held;
+    const out = layersTo(upTo).reverse().map((x) => { const h = Math.min(left, x.nzd); left -= h; return { ...x, held: h }; }).reverse();
+    return { layers: out, book: out.reduce((t, x) => t + x.held * x.rate, 0) , extra: left };   // held beyond every layer: no rate, no 汇兑
+  };
+  const uFifo = (upTo: string | null, held: number, spot: number) => {
+    const f = fifo(upTo, held);
+    return r2((held - f.extra) * spot - f.book);
+  };
+  const unrealizedAll = r2(nzdCash * rate - cashBook);   // all the 汇兑 on the NZD so far, spent or held
+  const unrealized = uFifo(null, nzdCash, rate);
   const thisMonth = today.slice(0, 7);
   const lastIn = new Map<string, string>();
   for (const d of revals) lastIn.set(d.slice(0, 7), d);
-  let before = 0;
+  // each month: 未实现 = the change in the held NZD's 汇兑 (FIFO); 已实现 also takes the 汇兑 the NZD spent that month
+  // realised (all the 汇兑 so far, less what is still held)
+  let beforeAll = 0, beforeHeld = 0;
   for (const month of Array.from(new Set(Array.from(lastIn.keys()).concat(thisMonth))).sort()) {
-    let u = unrealized;
+    let all = unrealizedAll, held = unrealized;
     if (month !== thisMonth) {
-      const d = lastIn.get(month)!, c = cashAt(d);
-      u = r2(c.nzd * rateOn(d) - c.book);
+      const d = lastIn.get(month)!, c = cashAt(d), spot = rateOn(d);
+      all = r2(c.nzd * spot - c.book);
+      held = uFifo(d, c.nzd, spot);
     }
-    const change = r2(u - before);
-    before = u;
-    if (!change) continue;
+    const dHeld = r2(held - beforeHeld), dSpent = r2(all - beforeAll - dHeld);
+    beforeAll = all; beforeHeld = held;
+    if (!dHeld && !dSpent) continue;
     let m = list.find((x) => x.month === month);
     if (!m) { list.push(m = blank(month)); list.sort((a, b) => b.month.localeCompare(a.month)); }
-    m.fxHeld = change;
-    m.net = r2(m.net + change);
-    total.fxHeld = r2(total.fxHeld + change);
-    total.net = r2(total.net + change);
+    m.fxHeld = dHeld;
+    m.fx = r2(m.fx + dSpent);
+    m.net = r2(m.net + dHeld + dSpent);
+    total.fxHeld = r2(total.fxHeld + dHeld);
+    total.fx = r2(total.fx + dSpent);
+    total.net = r2(total.net + dHeld + dSpent);
   }
+  // each car's part: held → 未实现 at today's re-valuation; spent → 已实现 at the rate the spent NZD averaged
+  const now0 = fifo(null, nzdCash);
+  const spent = now0.layers.map((x) => x.nzd - x.held), spentNzd = spent.reduce((t, c) => t + c, 0);
+  const spentRate = spentNzd > 0.005 ? (total.fx + now0.layers.reduce((t, x, i) => t + spent[i] * x.rate, 0)) / spentNzd : null;
+  const fxRows: FxCar[] = now0.layers.map((x, i) => ({ id: x.id, label: x.label, day: x.day, nzd: r2(x.nzd), rate: Math.round(x.rate * 10000) / 10000,
+    held: r2(x.held), unrealized: r2(x.held * (rate - x.rate)), realized: spentRate == null ? 0 : r2(spent[i] * (spentRate - x.rate)) }));
+  const fxCars = { rows: fxRows.reverse(), spentNzd: r2(spentNzd), spentRate: spentRate == null ? null : Math.round(spentRate * 10000) / 10000,
+    other: { realized: r2(total.fx - fxRows.reduce((t, x) => t + x.realized, 0)), unrealized: r2(total.fxHeld - fxRows.reduce((t, x) => t + x.unrealized, 0)) } };
   const known = r2(capitalCny + total.net + openCny);
   const equity: BsLine[] = [
     ...(capitalCny ? [{ label: "出资", nzd: r2(capital), cny: r2(capitalCny) }] : []),
-    { label: "📈 累计净利润（利润表）", cny: total.net, ...(unrealized ? { note: `含未实现汇兑损益 ${unrealized < 0 ? "−" : ""}¥${Math.abs(unrealized).toFixed(2)}` } : {}) },
+    { label: "📈 累计净利润（利润表）", cny: total.net, ...(total.fx || total.fxHeld ? { note: `含汇兑损益 ${yuanS(total.fx + total.fxHeld)}（已实现 ${yuanS(total.fx)}，未实现 ${yuanS(total.fxHeld)}）` } : {}) },
     ...(open.length ? [{ label: `🧾 没算清的 ${open.length} 单`, cny: openCny, note: "钱收到了，成本还没填齐；填齐就进利润表" }] : []),
     { label: "❓ 待核对", cny: r2(equityTotal - known), note: "重复记的、没记的都在这里；对得上就是 0" },
   ];
-  return { asOf: books.asOf, rate, rateDay, held: { nzd: r2(nzdCash), fx: unrealized }, income: { months: list, total },
+  return { asOf: books.asOf, rate, rateDay, held: { nzd: r2(nzdCash), fx: unrealized }, fxCars, income: { months: list, total },
     balance: { assets, liabilities, equity, assetsTotal, liabilitiesTotal, equityTotal } };
 }
