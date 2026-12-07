@@ -11,8 +11,11 @@ export type DetailRow = { label: string; value?: string; sub?: string; flag?: bo
 export type DetailMetric = { label: string; value: number; unit: "¥"; good: "up" | "none"; detail: { rows: DetailRow[]; note?: string } };
 export type StatementsCard = {
   title: string; text: string; period?: string; confidence: { level: "high" | "medium"; note?: string };
-  metrics: DetailMetric[]; chart: { label: string; points: number[]; labels: string[] } | null; link?: string;
+  metrics: DetailMetric[]; chart: CardChart | null; charts?: CardChart[]; link?: string;
 };
+// brain's report chart (its docs/design.md): bars or a waterfall, each bar opening its rows
+type CardChart = { label: string; points: number[]; labels: string[]; unit?: string; kind?: "bars" | "waterfall"; totals?: boolean[];
+  details?: ({ rows: DetailRow[]; note?: string } | null)[] };
 
 const yuan = (n: number) => `${n < 0 ? "−" : ""}¥${Math.round(Math.abs(n)).toLocaleString("en-US")}`;
 const cut = (s: string | null | undefined, n: number) => (s ?? "").slice(0, n);
@@ -69,6 +72,42 @@ export function statementsCard(st: Statements, lines: BookLine[], entries: Split
     metric("负债", b.liabilitiesTotal, side(b.liabilities), "欠合伙人的垫付", "none"),
     metric("净资产", b.equityTotal, side(b.equity, (label, v) => label.includes("待核对") && Math.abs(v) >= 100), "资产 − 负债 = 下面几项加起来"),
   ].slice(0, 8);
+  // the 利润表 as a waterfall whose bars open their rows (owner 12-07: 这个没法点啊), and each month's bar its 利润表 and
+  // its bills and sales (另外也没办法看每个月的账单)
+  const cost = (label: string, f: (l: BookLine) => number) => sales.filter((l) => f(l)).map((l) =>
+    row(l.model || l.orderId, yuan(-f(l) * rateOf(l)), `${l.dateSold.slice(5, 10)} · ${label} $${f(l).toFixed(2)} × ${rateOf(l)}`, false, photo(l.model)));
+  const buys = sales.map((l) => row(l.model || l.orderId, yuan(-(l.cny > 0 ? l.cny : l.purchase * rateOf(l))),
+    `${l.dateSold.slice(5, 10)} · ${l.cny > 0 ? "实际付的人民币" : `$${l.purchase} × ${rateOf(l)}`}`, false, photo(l.model)));
+  const fxRows = st.fxCars.rows.filter((x) => x.realized || x.unrealized).slice(0, 30).map((x) => row(x.label, yuan(x.realized + x.unrealized),
+    `${x.day.slice(5)} 卖 · 记账 ${x.rate}${x.held ? ` · 手上 $${x.held.toFixed(2)} 未实现 ${yuan(x.unrealized)}` : " · 已实现"}`, x.realized + x.unrealized < 0));
+  const step = (rows: DetailRow[], note: string) => ({ rows: rows.length ? rows.slice(0, 30) : [row("没有")], note: cut(note, 80) });
+  const fall: CardChart = {
+    label: "利润表 · 累计", unit: "¥", kind: "waterfall",
+    points: [t.revenue, -t.purchase, -t.air, -t.courier, -t.fee, t.gp, -t.opex, t.fx + t.fxHeld, t.net].map((v) => Math.round(v * 100) / 100),
+    labels: ["收入", "进货", "空运", "快递", "Trade Me", "毛利", "运营费用", "汇兑", "净利润"],
+    totals: [true, false, false, false, false, true, false, false, true],
+    details: [step(revenue, "算清的每一单，卖车那天的汇率"), step(buys, "每一单的进货"), step(cost("空运", (l) => l.air), "每一单的空运"),
+      step(cost("快递", (l) => l.courier), "每一单的快递"), step(cost("Trade Me", (l) => l.fee), "每一单的 Trade Me 费"), step(gp, "每一单的毛利"),
+      step(bills, "分账里记的每张账单"), step(fxRows, `已实现 ${yuan(t.fx)} + 未实现 ${yuan(t.fxHeld)}，每台车（先进先出）`),
+      step(net, "每个月：毛利 − 运营费用 + 汇兑损益")],
+  };
+  const monthRows = (m: (typeof months)[number]) => {
+    const inMonth = (d: string) => d.slice(0, 7) === m.month;
+    return [
+      ...([["收入", m.revenue], ["进货", -m.purchase], ["空运", -m.air], ["快递", -m.courier], ["Trade Me", -m.fee], ["毛利", m.gp]] as const)
+        .filter(([, v]) => v).map(([k, v]) => row(k, yuan(v))),
+      ...entries.filter((e) => !e.voided && e.kind === "advance" && OPEX_CATEGORIES.includes(e.category ?? "") && inMonth(e.day))
+        .sort((a, c) => a.day.localeCompare(c.day))
+        .map((e) => row(`🧾 ${e.what || e.category}`, `−${e.cny != null ? `¥${Math.round(e.cny).toLocaleString("en-US")}` : `$${e.nzd.toFixed(2)}`}`,
+          `${e.day.slice(5)} · ${e.category} · ${PEOPLE[e.who as Person] ?? e.who}付`)),
+      ...(m.opex ? [row("运营费用合计", yuan(-m.opex))] : []),
+      ...(m.fx ? [row("已实现汇兑损益", yuan(m.fx))] : []),
+      ...(m.fxHeld ? [row("未实现汇兑损益", yuan(m.fxHeld), "每周一、四按 spot 重估")] : []),
+      row("净利润", yuan(m.net), m.open ? `${m.open} 单没算清，不在内` : undefined, m.net < 0),
+      ...lines.filter((l) => l.complete && l.dateSold && inMonth(l.dateSold)).map((l) =>
+        row(`🚗 ${l.model || l.orderId}`, yuan((l.price + l.shipping) * rateOf(l)), l.dateSold.slice(5, 10), false, photo(l.model))),
+    ].slice(0, 30);
+  };
   const chron = months.slice(0, 12).reverse();
   return {
     title: "Driftae 报表 · 人民币",
@@ -76,6 +115,8 @@ export function statementsCard(st: Statements, lines: BookLine[], entries: Split
     ...(chron.length ? { period: `${chron[0].month} ~ ${chron[chron.length - 1].month}` } : {}),
     confidence: Math.abs(odd) >= 100 ? { level: "medium", note: `待核对 ${yuan(odd)}` } : { level: "high" },
     metrics,
-    chart: chron.length ? { label: "每月净利润", points: chron.map((m) => Math.round(m.net * 100) / 100), labels: chron.map((m) => month(m.month)) } : null,
+    chart: fall,
+    ...(chron.length ? { charts: [{ label: "每月净利润", unit: "¥", points: chron.map((m) => Math.round(m.net * 100) / 100), labels: chron.map((m) => month(m.month)),
+      details: chron.map((m) => ({ rows: monthRows(m), note: cut(`${month(m.month)}：利润表、每张账单、每台算清的车`, 80) })) }] } : {}),
   };
 }
