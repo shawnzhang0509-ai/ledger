@@ -30,7 +30,7 @@ type Bar = { label: string; from: number; to: number; color: string; value: stri
 function waterfall(m: IncomeMonth): Bar[] {
   const steps: [string, number, boolean][] = [["收入", m.revenue, true], ["进货", -m.purchase, false], ["空运", -m.air, false],
     ["快递", -m.courier, false], ["Trade Me", -m.fee, false], ["毛利", m.gp, true], ["运营费用", -m.opex, false],
-    ["汇兑", m.fx, false], ["净利润", m.net, true]];
+    ["汇兑", m.fx + m.fxHeld, false], ["净利润", m.net, true]];
   let run = 0;
   return steps.map(([label, v, total], i) => {
     const from = total ? 0 : run, to = total ? v : run + v;

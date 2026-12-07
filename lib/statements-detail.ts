@@ -44,13 +44,14 @@ export function statementsCard(st: Statements, lines: BookLine[], entries: Split
     .map((e) => row(e.what || e.category!, `−${e.cny != null ? `¥${Math.round(e.cny).toLocaleString("en-US")}` : `$${e.nzd.toFixed(2)}`}`,
       `${e.day.slice(5)} · ${e.category} · ${PEOPLE[e.who as Person] ?? e.who}付`));
   const net = months.slice(0, 30).map((m) => row(month(m.month), yuan(m.net),
-    `毛利 ${yuan(m.gp)} − 运营 ${yuan(m.opex)}${m.fx ? ` + 汇兑 ${yuan(m.fx)}` : ""}${m.open ? ` · ${m.open} 单没算清` : ""}`, m.net < 0));
+    `毛利 ${yuan(m.gp)} − 运营 ${yuan(m.opex)}${m.fx + m.fxHeld ? ` + 汇兑 ${yuan(m.fx + m.fxHeld)}` : ""}${m.open ? ` · ${m.open} 单没算清` : ""}`, m.net < 0));
   const now = months[0];
   const thisMonth = now ? [
     ...([["收入", now.revenue], ["进货", -now.purchase], ["空运", -now.air], ["快递", -now.courier], ["Trade Me", -now.fee], ["毛利", now.gp]] as const)
       .map(([k, v]) => row(k, yuan(v))),
     ...Object.entries(now.opexBy).map(([k, v]) => row(`运营费用 · ${k}`, yuan(-v))),
-    ...(now.fx ? [row("汇兑损益", yuan(now.fx))] : []),
+    ...(now.fx ? [row("汇兑损益（已换）", yuan(now.fx))] : []),
+    ...(now.fxHeld ? [row("汇兑损益（还没换的纽币）", yuan(now.fxHeld), `NZ$${st.held.nzd.toFixed(2)} 按今天汇率 ${st.rate}`)] : []),
   ] : [];
   const side = (ls: Statements["balance"]["assets"], flag: (label: string, v: number) => boolean = () => false) =>
     ls.map((l) => row(l.label, yuan(l.cny), l.note || (l.nzd ? `NZ$${l.nzd.toFixed(2)}` : undefined), flag(l.label, l.cny)));
@@ -61,7 +62,7 @@ export function statementsCard(st: Statements, lines: BookLine[], entries: Split
     metric("收入", t.revenue, revenue, `算清的 ${t.sales} 单，卖车那天的汇率；没算清的 ${t.open} 单不在内`),
     metric("毛利", t.gp, gp, "收入 − 进货 − 空运 − 快递 − Trade Me 费，每单"),
     metric("运营费用", t.opex, bills, "AI、服务器、软件、广告、其他：分账里记的每张账单", "none"),
-    metric("累计净利润", t.net, net, "每个月：毛利 − 运营费用 + 汇兑损益"),
+    metric("累计净利润", t.net, net, "每个月：毛利 − 运营费用 + 汇兑损益（还没换的纽币按今天汇率，算在本月）"),
     ...(now ? [metric(`本月净利润（${month(now.month)}）`, now.net, thisMonth,
       `${now.sales} 单算清${now.open ? `，${now.open} 单没算清不在内` : ""}`)] : []),
     metric("资产", b.assetsTotal, side(b.assets), "纽币按今天汇率，其他按发生那天", "none"),

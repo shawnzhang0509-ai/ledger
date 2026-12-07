@@ -12,7 +12,7 @@ const yuan = (n: number) => `${n < 0 ? "−" : ""}¥${Math.abs(n).toLocaleString
 const tone = (n: number) => (n < 0 ? "text-rose-600" : "");
 const ROWS: [keyof IncomeMonth, string, -1 | 1 | 0][] = [
   ["revenue", "营业收入（售价 + 运费）", 1], ["purchase", "进货", -1], ["air", "空运", -1], ["courier", "快递", -1],
-  ["fee", "Trade Me 费", -1], ["gp", "毛利", 0], ["opex", "运营费用", -1], ["fx", "汇兑损益（已换）", 1], ["net", "净利润", 0],
+  ["fee", "Trade Me 费", -1], ["gp", "毛利", 0], ["opex", "运营费用", -1], ["fx", "汇兑损益（已换）", 1], ["fxHeld", "汇兑损益（还没换的纽币）", 1], ["net", "净利润", 0],
 ];
 
 export default function ReportPage() {

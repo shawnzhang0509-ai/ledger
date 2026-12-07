@@ -17,7 +17,7 @@ export function Waterfall({ m }: { m: IncomeMonth }) {
   const steps: Step[] = [
     { label: "收入", v: m.revenue, total: true }, { label: "进货", v: -m.purchase }, { label: "空运", v: -m.air },
     { label: "快递", v: -m.courier }, { label: "Trade Me", v: -m.fee }, { label: "毛利", v: m.gp, total: true },
-    { label: "运营费用", v: -m.opex }, { label: "汇兑", v: m.fx }, { label: "净利润", v: m.net, total: true },
+    { label: "运营费用", v: -m.opex }, { label: "汇兑", v: m.fx + m.fxHeld }, { label: "净利润", v: m.net, total: true },
   ];
   const W = 720, H = 260, top = 24, bottom = 40, colW = W / steps.length, barW = colW * 0.62;
   let run = 0;
