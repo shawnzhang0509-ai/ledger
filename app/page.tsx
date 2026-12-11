@@ -18,10 +18,6 @@ const BAR = [
   { key: "fee", label: "手续费", color: "#fbbf24" },
   { key: "gp", label: "赚", color: "#10b981" },
 ] as const;
-const LINKS = [
-  ["/orders", "订单"], ["/books", "账本"], ["/catalog", "商品与价格"], ["/ops", "运营看板"],
-  ["/split", "分账"], ["/stock", "库存"], ["/market", "比价"], ["/photos", "上传照片"], ["/team", "bot 能做什么"],
-];
 
 export default function Home() {
   return (
@@ -122,11 +118,6 @@ function HomeContent() {
           </Section>
         )}
 
-        <div className="grid grid-cols-3 gap-2">
-          {LINKS.map(([href, label]) => (
-            <a key={href} href={href} className="bg-white rounded-xl py-3 text-center text-sm font-medium text-slate-700">{label}</a>
-          ))}
-        </div>
 
         <ForeverLink />
       </div>

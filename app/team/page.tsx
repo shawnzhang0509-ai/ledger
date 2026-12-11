@@ -72,8 +72,6 @@ function TeamContent() {
             </p>
           </div>
           <div className="flex items-center gap-3 text-sm">
-            <a href="/ops" className="text-slate-500 hover:text-slate-800">运营看板</a>
-            <a href="/catalog" className="text-slate-500 hover:text-slate-800">商品与价格</a>
             <button onClick={load} className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-300 rounded-lg hover:bg-white">
               <RefreshCw className="w-4 h-4" /> 刷新
             </button>

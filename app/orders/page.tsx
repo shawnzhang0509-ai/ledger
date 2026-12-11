@@ -11,8 +11,7 @@ import { ImportExport } from "@/components/import-export";
 import { Order, STATUS_OPTIONS, SAMPLE_ORDERS } from "@/lib/data";
 import { getStatusLabel } from "@/lib/labels";
 import {
-  Activity, AlertCircle, BookOpen, Bot, Boxes, Camera, DollarSign, LineChart, MoreHorizontal, Package, Plus, Search,
-  ShoppingBag, Tag, TrendingUp, Trash2, Users, type LucideIcon,
+  AlertCircle, DollarSign, MoreHorizontal, Package, Plus, Search, ShoppingBag, TrendingUp, Trash2, type LucideIcon,
 } from "lucide-react";
 
 const STATUS_DOT: Record<Order["status"], string> = {
@@ -114,14 +113,6 @@ function HomeContent() {
             </button>
           </div>
           {tools && <ImportExport orders={orders} onImport={refresh} />}
-          <nav className="flex gap-2 overflow-x-auto -mx-4 px-4 pb-1 [scrollbar-width:none]">
-            {([["/books", "账本", BookOpen], ["/stock", "库存", Boxes], ["/split", "分账", Users], ["/ops", "运营", Activity],
-               ["/catalog", "商品", Tag], ["/market", "市场", LineChart], ["/photos", "照片", Camera], ["/team", "bot", Bot]] as [string, string, LucideIcon][]).map(([href, name, I]) => (
-              <a key={href} href={href} className="flex shrink-0 items-center gap-1.5 h-10 px-4 rounded-full bg-white font-semibold active:opacity-70">
-                <I className="w-4 h-4 text-[#c2410c]" />{name}
-              </a>
-            ))}
-          </nav>
         </header>
 
         <section className="grid grid-cols-3 gap-2" aria-label="合计">

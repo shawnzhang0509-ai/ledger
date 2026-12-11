@@ -47,7 +47,6 @@ function SplitContent() {
             <p className="text-slate-500 text-sm mt-1">谁出了多少 · 谁垫了多少 · 公司的钱在谁手上（先不分利润）</p>
           </div>
           <div className="flex items-center gap-4 text-sm">
-            <a href="/books" className="text-slate-500 hover:text-slate-800">账本</a>
             <button onClick={load} className="flex items-center gap-1 text-slate-500 hover:text-slate-800"><RefreshCw className="w-4 h-4" />刷新</button>
           </div>
         </div>

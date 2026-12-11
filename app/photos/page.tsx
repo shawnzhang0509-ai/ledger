@@ -110,7 +110,6 @@ function Uploader() {
             <h1 className="text-2xl font-bold text-slate-900">上传产品照片</h1>
             <p className="text-sm text-slate-500 mt-1">照片会在手机上去掉位置信息、转正、缩小后再上传。agent 用它们发帖、做广告。</p>
           </div>
-          <a href="/ops" className="text-sm text-slate-500 hover:text-slate-800 whitespace-nowrap">运营看板</a>
         </header>
 
         <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">

@@ -125,10 +125,6 @@ function Catalog() {
                 : "登录后可以改价格。"}
             </p>
           </div>
-          <div className="flex items-center gap-3 text-sm">
-            <a href="/ops" className="text-slate-500 hover:text-slate-800">运营看板</a>
-            <a href="/photos" className="text-slate-500 hover:text-slate-800">上传照片</a>
-          </div>
         </header>
         <div className="flex flex-wrap items-center gap-3">
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜车型或商品号（D-0012）"
