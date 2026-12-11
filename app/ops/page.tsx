@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { AuthGate } from "@/components/auth-gate";
 import {
-  Bot, Camera, CheckCircle2, Clock, Eye, Heart, Home, Info, Megaphone, MessageCircle, Receipt, RefreshCw, Tag,
+  Bot, CheckCircle2, Clock, Eye, Heart, Info, Megaphone, MessageCircle, Receipt, RefreshCw, Tag,
   Trophy, UserCheck, Wallet, XCircle, type LucideIcon,
 } from "lucide-react";
 import { type AdRace, raceLabel, raceState } from "@/lib/ad-race";
@@ -126,13 +126,6 @@ function OpsContent() {
             </button>
           </div>
           {ageMin > 90 && <Banner>超过 90 分钟没更新，检查服务器推送</Banner>}
-          <nav className="flex gap-2 overflow-x-auto -mx-4 px-4 pb-1 [scrollbar-width:none]">
-            {([["/orders", "订单", Receipt], ["/catalog", "商品", Tag], ["/photos", "照片", Camera], ["/team", "bot", Bot], ["/", "首页", Home]] as [string, string, LucideIcon][]).map(([href, name, I]) => (
-              <a key={href} href={href} className="flex shrink-0 items-center gap-1.5 h-10 px-4 rounded-full bg-white font-semibold active:opacity-70">
-                <I className={`w-4 h-4 ${C.accent}`} />{name}
-              </a>
-            ))}
-          </nav>
         </header>
 
         {/* The first screen: what is off target, as tiles; or one green tile. */}

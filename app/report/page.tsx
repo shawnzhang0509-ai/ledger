@@ -53,8 +53,6 @@ function ReportContent() {
           </div>
           <div className="flex flex-wrap items-center gap-4 text-sm">
             {me && <span className="text-slate-700">👤 {me}</span>}
-            <a href="/books" className="text-slate-500 hover:text-slate-800">账本</a>
-            <a href="/split" className="text-slate-500 hover:text-slate-800">分账</a>
             <button onClick={load} className="flex items-center gap-1 text-slate-500 hover:text-slate-800"><RefreshCw className="w-4 h-4" />刷新</button>
           </div>
         </div>
