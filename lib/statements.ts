@@ -1,6 +1,6 @@
 import type { BookLine, BooksReport } from "@/lib/books";
 import { cnyView, type Rates } from "@/lib/fx";
-import { isStockBuy, OPEX_CATEGORIES, SALES_ACCOUNT, splitReport, type SplitEntry, type SplitReport } from "@/lib/split";
+import { isStockBuy, OPEX_CATEGORIES, SALES_ACCOUNT, type SplitEntry, type SplitReport } from "@/lib/split";
 import type { StockItem } from "@/lib/stock";
 
 // 报表 (owner 2026-12-07: 要出整体的按照人民币为计价基础的利润表和资产负债表). Dropshipping: a car is bought in yuan only
@@ -83,49 +83,60 @@ export function statements(books: BooksReport, rows: SplitEntry[], split: SplitR
   // the business's money, above 0 it owes them.
   const hist = (e: SplitEntry) => e.cny ?? e.nzd * rateOn(e.day);
   const lineRate = (l: BookLine) => (l.rate > 0 ? l.rate : rateOn((l.dateSold || books.asOf).slice(0, 10)));
-  // the NZD the business holds (in someone's hands, or put in) and the yuan it was booked at, by a day (null: now)
+  // 会计 (owner 12-13: 她手上的纽币要换成人民币，计入流动资产): each person's pocket, two currencies kept apart. NZD of
+  // the business in their hands (Trade Me money in, NZD they paid out, NZD passed on, a 换汇's NZD) is 流动资产 at the
+  // spot; NZD they paid beyond it is owed back. Yuan they paid for the business (垫付, a yuan 转账) is owed to them, and a
+  // 换汇 pays it back (owner 12-13: 换汇是算还给她); yuan beyond what is owed is the business's, in their hands.
+  const names = new Map(split.people.map((p) => [p.who as string, p.name] as const));
   const cashAt = (upTo: string | null) => {
     const ls = upTo ? books.lines.filter((l) => l.dateSold && l.dateSold.slice(0, 10) <= upTo) : books.lines;
     const rs = upTo ? live.filter((e) => e.day <= upTo) : live;
-    const sp = upTo ? splitReport(rs, ls.reduce((t, l) => t + l.price + l.shipping - l.fee, 0),
-      ls.reduce((t, l) => t + l.purchase + l.air + l.courier, 0)) : split;
-    const salesCny = ls.reduce((t, l) => t + (l.price + l.shipping - l.fee) * lineRate(l), 0);
-    const mine = (f: (e: SplitEntry) => boolean) => rs.filter(f).reduce((t, e) => t + hist(e), 0);
-    const people = sp.people.map((p) => ({ ...p, cny: mine((e) => e.who === p.who && e.kind === "advance")
-      + mine((e) => e.who === p.who && e.kind === "transfer") - mine((e) => e.to === p.who && e.kind === "transfer")
-      - (p.who === SALES_ACCOUNT ? salesCny : 0) }));
-    const exchanged = rs.filter((e) => e.kind === "exchange");
-    const outNzd = exchanged.reduce((t, e) => t + e.nzd, 0);
-    const outBook = view.exchanges.filter((x) => !upTo || x.day <= upTo).reduce((t, x) => t + x.nzd * x.bookRate, 0);
+    const pockets = new Map<string, { who: string; name: string; nzd: number; book: number; cny: number }>();
+    const pk = (who: string) => pockets.get(who) ?? pockets.set(who, { who, name: names.get(who) ?? who, nzd: 0, book: 0, cny: 0 }).get(who)!;
+    const sales = pk(SALES_ACCOUNT);
+    sales.nzd += ls.reduce((t, l) => t + l.price + l.shipping - l.fee, 0);
+    sales.book += ls.reduce((t, l) => t + (l.price + l.shipping - l.fee) * lineRate(l), 0);
+    const nzdMove = (who: string, nzd: number, book: number) => { const p = pk(who); p.nzd += nzd; p.book += book; };
+    const bookRate = new Map(view.exchanges.map((x) => [x.id, x.bookRate] as const));
+    for (const e of rs) {
+      if (e.kind === "capital") nzdMove(e.who, e.nzd, hist(e));
+      else if (e.kind === "advance") { if (e.cny != null) pk(e.who).cny += e.cny; else nzdMove(e.who, -e.nzd, -hist(e)); }
+      else if (e.kind === "transfer" && e.to) {
+        if (e.cny != null) { pk(e.who).cny += e.cny; pk(e.to).cny -= e.cny; }
+        else { nzdMove(e.who, -e.nzd, -hist(e)); nzdMove(e.to, e.nzd, hist(e)); }
+      } else if (e.kind === "exchange" && e.cny) {
+        nzdMove(e.who, -e.nzd, -e.nzd * (bookRate.get(e.id) ?? rateOn(e.day)));
+        pk(e.who).cny -= e.cny;
+      }
+    }
+    const people = Array.from(pockets.values());
+    const holding = people.filter((p) => p.nzd > 0.005);
     const capitalRows = rs.filter((e) => e.kind === "capital");
     const capital = capitalRows.reduce((t, e) => t + e.nzd, 0), capitalCny = capitalRows.reduce((t, e) => t + hist(e), 0);
-    const holding = people.filter((p) => p.balance < 0);
-    // 换汇 more NZD than 分账 says anyone holds (owner 12-13: 这个汇兑肯定不对): no NZD left, and none of its yuan
-    // either; the gap is a 分账 that doesn't add up, so it shows in 待核对, never as 汇兑
-    const left = holding.reduce((t, p) => t - p.balance, 0) + capital - outNzd;
-    return { people, holding, exchanged, capital, capitalCny,
-      nzd: Math.max(0, left),
-      book: left > 0.005 ? holding.reduce((t, p) => t - p.cny, 0) + capitalCny - outBook : 0 };   // what that NZD was booked at
+    return { people, holding, capital, capitalCny,
+      nzd: holding.reduce((t, p) => t + p.nzd, 0), book: holding.reduce((t, p) => t + p.book, 0) };   // what that NZD was booked at
   };
   const now = cashAt(null);
-  const { people, holding, exchanged, capital, capitalCny } = now, nzdCash = now.nzd, cashBook = now.book;
-  const inCny = exchanged.reduce((t, e) => t + (e.cny ?? 0), 0);
+  const { people, holding, capital, capitalCny } = now, nzdCash = now.nzd, cashBook = now.book;
+  const yuanWith = people.filter((p) => p.cny < -0.005), owedYuan = people.filter((p) => p.cny > 0.005);
+  const owedNzd = people.filter((p) => p.nzd < -0.005);
   const stockBuys = live.filter(isStockBuy).reduce((t, e) => t + hist(e), 0);
   const unsold = stock.filter((i) => i.status !== "Sold");
   const stockCars = unsold.reduce((t, i) => {
     const r = i.exchangeRate > 0 ? i.exchangeRate : rate;
     return t + (i.purchaseCostCny > 0 ? i.purchaseCostCny + (i.airFreight + i.courierCost) * r : i.landedCost * r);
   }, 0);
+  const who = (ps: { name: string }[]) => ps.map((p) => p.name).join("、");
   const assets: BsLine[] = [
     { label: "💵 纽币（还没换）", nzd: r2(nzdCash), cny: r2(nzdCash * rate),
-      note: `${holding.length ? `在 ${holding.map((p) => p.name).join("、")} 手上，` : ""}按 ${rateDay.slice(5)} 的 spot ${rate}（每周一、四重估）` },
-    { label: "🇨🇳 人民币（换汇换来的）", cny: r2(inCny), note: exchanged.length ? `${exchanged.length} 笔换汇` : "还没记换汇" },
+      note: `${holding.length ? `在 ${who(holding)} 手上，` : ""}按 ${rateDay.slice(5)} 的 spot ${rate}（每周一、四重估）` },
+    ...(yuanWith.length ? [{ label: "🇨🇳 人民币", cny: r2(-yuanWith.reduce((t, p) => t + p.cny, 0)), note: `在 ${who(yuanWith)} 手上` }] : []),
     ...(stockBuys ? [{ label: "📦 囤货（已付款，还没卖）", cny: r2(stockBuys), note: "分账里记成「囤货」的进货" }] : []),
     ...(unsold.length ? [{ label: `📦 库存里的车（${unsold.length} 台）`, cny: r2(stockCars), note: "库存页登记的，按成本" }] : []),
   ];
   const liabilities: BsLine[] = [
-    ...people.filter((p) => p.balance > 0).map((p) => ({ label: `欠 ${p.name}（垫付）`, nzd: p.balance, cny: r2(Math.max(0, p.cny)),
-      note: "按付钱那天的汇率" })),
+    ...owedYuan.map((p) => ({ label: `欠 ${p.name}（人民币垫付）`, cny: r2(p.cny), note: "换汇换来的人民币先还这笔" })),
+    ...owedNzd.map((p) => ({ label: `欠 ${p.name}（纽币垫付）`, nzd: r2(-p.nzd), cny: r2(-p.book), note: "按付钱那天的汇率" })),
     ...(split.costs_unnamed > 0 ? [{ label: "⚠️ 没写明谁付的成本", nzd: split.costs_unnamed, cny: r2(split.costs_unnamed * rate),
       note: "以后补写明是谁付的，再分到人" }] : []),
   ];
