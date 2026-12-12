@@ -61,7 +61,7 @@ function StockContent() {
           </div>
           <div className="flex flex-wrap items-center gap-4 text-sm">
             <button onClick={load} className="flex items-center gap-1 text-slate-500 hover:text-slate-800"><RefreshCw className="w-4 h-4" />刷新</button>
-            <button onClick={() => setEditing({ status: "InStock", location: "NZ" })}
+            <button onClick={() => setEditing({ status: "InTransit", location: "China", acquiredAt: new Date().toISOString().slice(0, 10) })}
               className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-700"><Plus className="w-4 h-4" />登记一台</button>
           </div>
         </div>
@@ -140,6 +140,7 @@ function StockForm({ item, onSave, onClose }: { item: Partial<StockLine>; onSave
   const purchase = fromCny || Number(f.purchaseCost) || 0;
   const landed = purchase + (Number(f.airFreight) || 0) + (Number(f.courierCost) || 0);
   const input = "w-full px-3 py-2 border border-slate-300 rounded-lg text-sm";
+  const big = "w-full px-3 py-3 border border-slate-300 rounded-xl text-base";
   const field = (label: string, el: React.ReactNode) => <label className="block text-sm"><span className="text-slate-600">{label}</span>{el}</label>;
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
@@ -149,12 +150,25 @@ function StockForm({ item, onSave, onClose }: { item: Partial<StockLine>; onSave
           <h2 className="text-lg font-semibold">{f.id ? "编辑库存" : "登记一台车"}</h2>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-800"><X className="w-5 h-5" /></button>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {field("车型 *", <input required className={input} {...txt("model")} />)}
+        {/* owner 12-13 (这个可以简单点么): a new car needs a name, the yuan paid and where it is; the rest can wait */}
+        <div className="space-y-3">
+          {field("车型 *", <input required className={big} placeholder="比如 Ferrari 250 GTO 红" {...txt("model")} />)}
+          {field("进货价（人民币）", <input className={big} inputMode="decimal" placeholder="¥" {...num("purchaseCostCny")} />)}
+          <div className="grid grid-cols-3 gap-2">
+            {([["InTransit", "China", "🇨🇳 在中国"], ["InTransit", "In transit", "✈️ 在路上"], ["InStock", "NZ", "🇳🇿 到新西兰"]] as const).map(([st, loc, label]) => (
+              <button key={loc} type="button" onClick={() => setF((p) => ({ ...p, status: st, location: loc }))}
+                className={`h-12 rounded-xl border text-sm font-semibold ${f.location === loc ? "bg-slate-900 text-white border-slate-900" : "border-slate-300 text-slate-700"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <details open={!!f.id} className="rounded-lg border border-slate-200 px-3 py-2">
+          <summary className="text-sm text-slate-600 cursor-pointer py-1">更多（货号、品牌、运费、汇率、日期…）可以以后补</summary>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3">
           {field("货号", <input className={input} {...txt("ref")} />)}
           {field("品牌", <input className={input} {...txt("brand")} />)}
           {field("比例", <input className={input} placeholder="1:18" {...txt("scale")} />)}
-          {field("进货价（人民币）", <input className={input} {...num("purchaseCostCny")} />)}
           {field("汇率（1 NZD = ? CNY）", <input className={input} {...num("exchangeRate")} step="0.0001" />)}
           {field("进货价（NZ$，没有人民币时填）", <input className={input} {...num("purchaseCost")} disabled={fromCny > 0} />)}
           {field("空运（NZ$）", <input className={input} {...num("airFreight")} />)}
@@ -166,11 +180,12 @@ function StockForm({ item, onSave, onClose }: { item: Partial<StockLine>; onSave
           {field("进货日期", <input type="date" className={input} {...txt("acquiredAt")} />)}
           {field("Trade Me listing id", <input className={input} {...txt("listingId")} />)}
           {field("销售单号（KP-…）", <input className={input} {...txt("orderId")} />)}
-        </div>
-        {field("备注", <textarea className={input} rows={2} value={f.notes ?? ""} onChange={(e) => set("notes", e.target.value)} />)}
+          </div>
+          <div className="pt-3">{field("备注", <textarea className={input} rows={2} value={f.notes ?? ""} onChange={(e) => set("notes", e.target.value)} />)}</div>
+        </details>
         <div className="flex items-center justify-between pt-2">
-          <span className="text-sm text-slate-600">落地成本：<b>{money(Math.round(landed * 100) / 100)}</b></span>
-          <button className="px-4 py-2 rounded-lg bg-slate-900 text-white hover:bg-slate-700 text-sm">保存</button>
+          <span className="text-sm text-slate-600">{landed > 0 ? <>落地成本：<b>{money(Math.round(landed * 100) / 100)}</b></> : null}</span>
+          <button className="px-6 py-3 rounded-xl bg-slate-900 text-white hover:bg-slate-700 text-base font-semibold">保存</button>
         </div>
       </form>
     </div>
