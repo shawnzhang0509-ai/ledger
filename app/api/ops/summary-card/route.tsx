@@ -162,6 +162,31 @@ export async function GET(request: NextRequest) {
 
   // one command, one set of pictures (owner 2026-11-06): 比价, 新品, 哪类车好卖, 新上架 and 没人关注 are their own cards
   const blocks = part === "cars" ? [trademe, watchB, costB] : [profitB, carsB, openB];
+  const title = part === "cars" ? "DRIFTAE 在售" : "DRIFTAE 总览";
+  // ?format=brain (owner 2026-12-12: 图片卡更不上了，都要改成交互式样的程序): the same blocks as brain's report card, each a
+  // list in the card (photo, name, number), the numbers on top; `dt ops card` leaves it beside the pictures
+  if (request.nextUrl.searchParams.get("format") === "brain") {
+    const cut = (t: string | null | undefined, n: number) => (t ?? "").slice(0, n);
+    const kpis = blocks.flatMap((b) => b.kpis).flatMap(([label, v]) => {
+      const m = v.match(/^\$?(−|-)?([\d,.]+)\s*(.*)$/);
+      return m ? [{ label: cut(label, 30), value: Number(m[2].replace(/,/g, "")) * (m[1] ? -1 : 1), unit: cut(m[3] || (v.startsWith("$") ? "$" : ""), 10) || undefined, good: "none" }] : [];
+    }).slice(0, 8);
+    return NextResponse.json({
+      title, text: verdict,
+      metrics: kpis,
+      lists: blocks.map((b) => ({
+        label: cut(b.title, 30),
+        ...(b.note || (!b.lines.length && b.empty) ? { note: cut(b.lines.length ? b.note : b.empty, 80) } : {}),
+        rows: b.lines.slice(0, 30).map(([l, r, ph, sub]) => ({
+          label: cut(l, 60) || "—",
+          ...(r ? { value: cut(r, 20) } : {}),
+          ...(sub ? { sub: cut(sub, 60) } : {}),
+          ...(ph && ph.startsWith("https://") && ph.length <= 300 ? { image: ph } : {}),
+        })),
+      })),
+      link: `${request.nextUrl.origin}/${part === "cars" ? "ops" : "books"}`,
+    });
+  }
   for (const b of blocks) b.lines = b.lines.map(wrap);
   const photos = new Map<string, string | null>();
   const wanted = Array.from(new Set(blocks.flatMap((b) => b.lines.map((l) => l[2]).filter((u): u is string => !!u))));
@@ -180,7 +205,6 @@ export async function GET(request: NextRequest) {
   }
   const H = height();
 
-  const title = part === "cars" ? "DRIFTAE 在售" : "DRIFTAE 总览";
   const sub = `截至 ${nzTime(now.toISOString())}` + (s.built ? ` · 广告/Trade Me 数据 ${nzTime(s.built)}` : "");
   const footer = part === "cars"
     ? "数字和账本网页一样，看「运营」。照片是 Trade Me 刊登的第一张。比价、该进什么车、新上架怎么样、没人关注：各问各的。"
