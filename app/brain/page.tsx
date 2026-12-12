@@ -3,13 +3,13 @@
 import { useEffect, useState } from "react";
 
 // From brain's 账本 tab: the ticket after # (never sent in an address, so never in a log) → signed in as that person →
-// the page tapped there (`to`, one of this site's own pages; 报表 when none).
+// the page tapped there (`to`, one of this site's own pages, maybe with #row; 报表 when none).
 export default function FromBrain() {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const h = new URLSearchParams(window.location.hash.slice(1));
     const t = h.get("t"), to = h.get("to") ?? "";
-    const next = /^\/[a-z]+$/.test(to) ? to : "/report";
+    const next = /^\/[a-z][\w\-/]*([?#][\w\-=&.%]*)?$/.test(to) ? to : "/report";   // this site only: /stock#D-0012
     history.replaceState(null, "", "/brain");   // the ticket leaves the address bar at once
     if (!t) return setError("没有带登录信息，回 Brain 再点一次「账本」");
     fetch("/api/auth/brain", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ t }) })
