@@ -3,6 +3,10 @@
 export const PEOPLE = { shawn: "道长", wife: "闪正", stella: "Stella" } as const;
 export type Person = keyof typeof PEOPLE;
 export const SALES_ACCOUNT: Person = "wife";
+// Stella buys the cars in China (owner 12-13: 车款是人家垫付的): a supplier, not a partner. What is paid her for cars
+// (进货 / 囤货, a 转账 to her) is 预付 until she has bought that much; the cars she bought (sold ones' 进货 in the books,
+// unsold ones on 库存) are what she is owed. One account on the 资产负债表 (lib/statements.ts).
+export const SUPPLIER: Person = "stella";
 // 换汇 (owner 2026-12-07): the business's NZD turned into yuan; nzd out, cny in, rate = cny / nzd. Nobody's balance moves
 // (whoever held the NZD now holds the yuan); the books in CNY take the 汇兑损益 from it (lib/fx.ts).
 export const KINDS = { capital: "出资", advance: "垫付", transfer: "转账", exchange: "换汇" } as const;

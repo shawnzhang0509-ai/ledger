@@ -1,6 +1,6 @@
 import type { BookLine, BooksReport } from "@/lib/books";
 import { cnyView, type Rates } from "@/lib/fx";
-import { isStockBuy, OPEX_CATEGORIES, SALES_ACCOUNT, type SplitEntry, type SplitReport } from "@/lib/split";
+import { OPEX_CATEGORIES, SALES_ACCOUNT, STOCK_BUY, SUPPLIER, type SplitEntry, type SplitReport } from "@/lib/split";
 import type { StockItem } from "@/lib/stock";
 
 // 报表 (owner 2026-12-07: 要出整体的按照人民币为计价基础的利润表和资产负债表). Dropshipping: a car is bought in yuan only
@@ -102,8 +102,8 @@ export function statements(books: BooksReport, rows: SplitEntry[], split: SplitR
       if (e.kind === "capital") nzdMove(e.who, e.nzd, hist(e));
       else if (e.kind === "advance") { if (e.cny != null) pk(e.who).cny += e.cny; else nzdMove(e.who, -e.nzd, -hist(e)); }
       else if (e.kind === "transfer" && e.to) {
-        if (e.cny != null) { pk(e.who).cny += e.cny; pk(e.to).cny -= e.cny; }
-        else { nzdMove(e.who, -e.nzd, -hist(e)); nzdMove(e.to, e.nzd, hist(e)); }
+        if (e.cny != null) { pk(e.who).cny += e.cny; if (e.to !== SUPPLIER) pk(e.to).cny -= e.cny; }
+        else { nzdMove(e.who, -e.nzd, -hist(e)); if (e.to !== SUPPLIER) nzdMove(e.to, e.nzd, hist(e)); }
       } else if (e.kind === "exchange" && e.cny) {
         nzdMove(e.who, -e.nzd, -e.nzd * (bookRate.get(e.id) ?? rateOn(e.day)));
         pk(e.who).cny -= e.cny;
@@ -118,27 +118,39 @@ export function statements(books: BooksReport, rows: SplitEntry[], split: SplitR
   };
   const now = cashAt(null);
   const { people, holding, capital, capitalCny } = now, nzdCash = now.nzd, cashBook = now.book;
-  const yuanWith = people.filter((p) => p.cny < -0.005), owedYuan = people.filter((p) => p.cny > 0.005);
-  const owedNzd = people.filter((p) => p.nzd < -0.005);
-  const stockBuys = live.filter(isStockBuy).reduce((t, e) => t + hist(e), 0);
   const unsold = stock.filter((i) => i.status !== "Sold");
-  const stockCars = unsold.reduce((t, i) => {
-    const r = i.exchangeRate > 0 ? i.exchangeRate : rate;
-    return t + (i.purchaseCostCny > 0 ? i.purchaseCostCny + (i.airFreight + i.courierCost) * r : i.landedCost * r);
-  }, 0);
+  const carRate = (i: StockItem) => (i.exchangeRate > 0 ? i.exchangeRate : rate);
+  const stockCars = unsold.reduce((t, i) => t + (i.purchaseCostCny > 0
+    ? i.purchaseCostCny + (i.airFreight + i.courierCost) * carRate(i) : i.landedCost * carRate(i)), 0);
+  // 资产负债表 (owner 12-13: 5000本质是个现金资产和现金负债，囤货囤了多少，再转成存货资产…股东欠款不同的不就行了):
+  // money paid Stella for cars is 预付 until she has bought that much; what she bought is 存货 until sold, then cost
+  const paidSupplier = live.filter((e) => (e.kind === "advance" && ["进货", STOCK_BUY].includes(e.category ?? ""))
+    || (e.kind === "transfer" && e.to === SUPPLIER)).reduce((t, e) => t + hist(e), 0);
+  const carsBought = books.lines.reduce((t, l) => t + (l.cny > 0 ? l.cny : l.purchase * lineRate(l)), 0)
+    + unsold.reduce((t, i) => t + (i.purchaseCostCny > 0 ? i.purchaseCostCny : (i.landedCost - i.airFreight - i.courierCost) * carRate(i)), 0);
+  const supplier = r2(paidSupplier - carsBought), supplierName = names.get(SUPPLIER) ?? SUPPLIER;
+  // 运费 / 快递 in the books nobody has written down as paid
+  const freightNamed = live.filter((e) => e.kind === "advance" && ["运费", "快递"].includes(e.category ?? "")).reduce((t, e) => t + e.nzd, 0);
+  const freightOpen = r2(books.lines.reduce((t, l) => t + l.air + l.courier, 0) - freightNamed);
+  const partners = people.filter((p) => p.who !== SUPPLIER).map((p) => ({ ...p,
+    owed: Math.max(0, p.cny) + (p.nzd < -0.005 ? -p.book : 0) })).filter((p) => p.owed > 0.005);
   const who = (ps: { name: string }[]) => ps.map((p) => p.name).join("、");
+  const yuanWith = people.filter((p) => p.who !== SUPPLIER && p.cny < -0.005);
   const assets: BsLine[] = [
-    { label: "💵 纽币（还没换）", nzd: r2(nzdCash), cny: r2(nzdCash * rate),
+    { label: "💵 现金：纽币", nzd: r2(nzdCash), cny: r2(nzdCash * rate),
       note: `${holding.length ? `在 ${who(holding)} 手上，` : ""}按 ${rateDay.slice(5)} 的 spot ${rate}（每周一、四重估）` },
-    ...(yuanWith.length ? [{ label: "🇨🇳 人民币", cny: r2(-yuanWith.reduce((t, p) => t + p.cny, 0)), note: `在 ${who(yuanWith)} 手上` }] : []),
-    ...(stockBuys ? [{ label: "📦 囤货（已付款，还没卖）", cny: r2(stockBuys), note: "分账里记成「囤货」的进货" }] : []),
-    ...(unsold.length ? [{ label: `📦 库存里的车（${unsold.length} 台）`, cny: r2(stockCars), note: "库存页登记的，按成本" }] : []),
+    ...(yuanWith.length ? [{ label: "🇨🇳 现金：人民币", cny: r2(-yuanWith.reduce((t, p) => t + p.cny, 0)), note: `在 ${who(yuanWith)} 手上` }] : []),
+    ...(supplier > 0 ? [{ label: `🏭 预付 ${supplierName} 货款`, cny: supplier,
+      note: `付她 ¥${r2(paidSupplier)}，她已买车 ¥${r2(carsBought)}；以后买货从这里扣` }] : []),
+    ...(unsold.length ? [{ label: `📦 存货（没卖的车 ${unsold.length} 台）`, cny: r2(stockCars), note: "库存页登记的，按成本（含运费）" }] : []),
   ];
   const liabilities: BsLine[] = [
-    ...owedYuan.map((p) => ({ label: `欠 ${p.name}（人民币垫付）`, cny: r2(p.cny), note: "换汇换来的人民币先还这笔" })),
-    ...owedNzd.map((p) => ({ label: `欠 ${p.name}（纽币垫付）`, nzd: r2(-p.nzd), cny: r2(-p.book), note: "按付钱那天的汇率" })),
-    ...(split.costs_unnamed > 0 ? [{ label: "⚠️ 没写明谁付的成本", nzd: split.costs_unnamed, cny: r2(split.costs_unnamed * rate),
-      note: "以后补写明是谁付的，再分到人" }] : []),
+    ...partners.map((p) => ({ label: `👤 股东往来：欠 ${p.name}`, cny: r2(p.owed),
+      note: [p.cny > 0.005 ? `人民币 ¥${r2(p.cny)}（换汇先还这笔）` : "", p.nzd < -0.005 ? `纽币 ${r2(-p.nzd)}（按付钱那天的汇率）` : ""].filter(Boolean).join(" + ") })),
+    ...(supplier < 0 ? [{ label: `🏭 应付 ${supplierName} 货款`, cny: -supplier,
+      note: `她买车 ¥${r2(carsBought)}，付她 ¥${r2(paidSupplier)}` }] : []),
+    ...(freightOpen > 0.005 ? [{ label: "⚠️ 运费没写明谁付的", nzd: freightOpen, cny: r2(freightOpen * rate),
+      note: "账本里的空运 / 快递，分账里还没人记" }] : []),
   ];
   const assetsTotal = r2(assets.reduce((t, l) => t + l.cny, 0)), liabilitiesTotal = r2(liabilities.reduce((t, l) => t + l.cny, 0));
   const equityTotal = r2(assetsTotal - liabilitiesTotal);
