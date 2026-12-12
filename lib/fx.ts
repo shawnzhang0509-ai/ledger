@@ -64,16 +64,30 @@ export function cnyView(lines: BookLine[], months: Month[], rows: SplitEntry[], 
   for (const e of rows) if (!e.voided && e.kind === "exchange" && e.cny) evs.push({ day: e.day, order: 1, nzd: -e.nzd, rate: 0, ex: e });
   evs.sort((a, b) => a.day.localeCompare(b.day) || a.order - b.order);
 
+  // 换汇 pays back a partner's yuan 垫付 (owner 12-13: 囤货啥的算是欠闪正的，现在换汇是算还给她…真正的汇兑损益用的当时
+  // 囤货的汇率和换汇汇率的差异): the yuan they put in is owed at the rate it was booked at; a 换汇 by them settles it
+  // first in first out, and the 汇兑 is that rate against the 换汇's. What it changes beyond that: the NZD's average.
+  const owed = new Map<string, { cny: number; rate: number }[]>();
+  for (const e of rows.filter((e) => !e.voided && e.kind === "advance" && e.cny && e.nzd > 0).sort((a, b) => a.day.localeCompare(b.day)))
+    (owed.get(e.who) ?? owed.set(e.who, []).get(e.who)!).push({ cny: e.cny!, rate: e.cny! / e.nzd });
   let nzd = 0, book = 0;
   const exchanges: FxLine[] = [];
   for (const ev of evs) {
     if (!ev.ex) { nzd += ev.nzd; book += ev.nzd * ev.rate; continue; }
-    const out = ev.ex.nzd, cny = ev.ex.cny!;
-    const bookRate = nzd > 0 && book > 0 ? book / nzd : at(ev.day);   // nothing booked yet: that day's rate
+    const out = ev.ex.nzd, cny = ev.ex.cny!, real = cny / out;
+    const avg = nzd > 0 && book > 0 ? book / nzd : at(ev.day);   // nothing booked yet: that day's rate
+    let paid = 0, cost = 0;                                       // NZD that went to the 垫付, and its booked yuan
+    for (const o of owed.get(ev.ex.who) ?? []) {
+      if (paid >= out - 0.005) break;
+      const take = Math.min(o.cny, (out - paid) * real);
+      if (take <= 0) continue;
+      o.cny -= take; paid += take / real; cost += (take / real) * o.rate;
+    }
+    const bookRate = (cost + (out - paid) * avg) / out;
     const fx = cny - out * bookRate;
     month(ev.day.slice(0, 7)).fx += fx;
     exchanges.push({ id: ev.ex.id, day: ev.day, nzd: out, cny, rate: r4(cny / out), bookRate: r4(bookRate), fx: r2(fx) });
-    nzd -= out; book -= out * bookRate;
+    nzd -= out; book -= out * avg;
   }
 
   const rateDay = days[days.length - 1], todayRate = rates[rateDay];

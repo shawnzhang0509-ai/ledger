@@ -100,9 +100,12 @@ export function statements(books: BooksReport, rows: SplitEntry[], split: SplitR
     const capitalRows = rs.filter((e) => e.kind === "capital");
     const capital = capitalRows.reduce((t, e) => t + e.nzd, 0), capitalCny = capitalRows.reduce((t, e) => t + hist(e), 0);
     const holding = people.filter((p) => p.balance < 0);
+    // 换汇 more NZD than 分账 says anyone holds (owner 12-13: 这个汇兑肯定不对): no NZD left, and none of its yuan
+    // either; the gap is a 分账 that doesn't add up, so it shows in 待核对, never as 汇兑
+    const left = holding.reduce((t, p) => t - p.balance, 0) + capital - outNzd;
     return { people, holding, exchanged, capital, capitalCny,
-      nzd: Math.max(0, holding.reduce((t, p) => t - p.balance, 0) + capital - outNzd),
-      book: holding.reduce((t, p) => t - p.cny, 0) + capitalCny - outBook };   // what that NZD was booked at
+      nzd: Math.max(0, left),
+      book: left > 0.005 ? holding.reduce((t, p) => t - p.cny, 0) + capitalCny - outBook : 0 };   // what that NZD was booked at
   };
   const now = cashAt(null);
   const { people, holding, exchanged, capital, capitalCny } = now, nzdCash = now.nzd, cashBook = now.book;
