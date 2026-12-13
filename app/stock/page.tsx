@@ -25,6 +25,7 @@ function StockContent() {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("unsold");
   const [editing, setEditing] = useState<Partial<StockLine> | null>(null);
+  const [shot, setShot] = useState<Shot | null>(null);
   const load = () => {
     setError(null);
     fetch("/api/stock/report", { cache: "no-store" })
@@ -125,13 +126,91 @@ function StockContent() {
           <p className="text-xs text-slate-500 mt-3">落地成本 = 进货价（人民币 ÷ 汇率）+ 空运 + 快递。卖出、退货请让机器人做（dt stock sell / return），成本会带进或带出那条销售，账本里只算一次。</p>
         </Box>
       </div>
-      {editing && <StockForm item={editing} onSave={save} onClose={() => setEditing(null)} />}
+      {editing && <StockForm item={editing} onSave={save} onClose={() => setEditing(null)}
+        onShot={(r) => { setEditing(null); setShot(r); }} />}
+      {shot && <ShotList shot={shot} onClose={() => setShot(null)} onDone={() => { setShot(null); load(); }} />}
     </div>
   );
 }
 
-function StockForm({ item, onSave, onClose }: { item: Partial<StockLine>; onSave: (i: Partial<StockLine>) => void; onClose: () => void }) {
+type ShotCar = { model: string; brand: string | null; scale: string | null; cny: number | null };
+type Shot = { cars: ShotCar[]; day: string | null };
+const WHERE = [["InTransit", "China", "🇨🇳 在中国"], ["InTransit", "In transit", "✈️ 在路上"], ["InStock", "NZ", "🇳🇿 到新西兰"]] as const;
+
+// 截图 → 车和进价 (owner 2026-12-13: 库存登记一台车还是不能上传读截屏): shrunk to a small JPEG here (the upload goes to
+// Beijing), read by /api/stock/read-screenshot; the person checks the list before anything is saved.
+async function readShot(file: File): Promise<Shot> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const res = await fetch("/api/stock/read-screenshot", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ image: canvas.toDataURL("image/jpeg", 0.75) }) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.cars?.length) throw new Error(data.error || "没读出车来");
+  return data;
+}
+
+function ShotList({ shot, onClose, onDone }: { shot: Shot; onClose: () => void; onDone: () => void }) {
+  const [cars, setCars] = useState<ShotCar[]>(shot.cars);
+  const [where, setWhere] = useState<(typeof WHERE)[number]>(WHERE[0]);
+  const [busy, setBusy] = useState("");
+  const edit = (n: number, k: "model" | "cny", v: string) =>
+    setCars((cs) => cs.map((c, i) => (i !== n ? c : k === "model" ? { ...c, model: v } : { ...c, cny: v === "" ? null : Number(v) })));
+  const total = cars.reduce((t, c) => t + (c.cny || 0), 0);
+  const go = async () => {
+    const day = shot.day ?? new Date().toISOString().slice(0, 10);
+    for (let n = 0; n < cars.length; n++) {
+      const c = cars[n];
+      if (!c.model.trim()) continue;
+      setBusy(`正在登记 ${n + 1} / ${cars.length}…`);
+      const r = await fetch("/api/stock", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: c.model.trim(), brand: c.brand ?? "", scale: c.scale ?? "", purchaseCostCny: c.cny ?? 0,
+          status: where[0], location: where[1], acquiredAt: day }) });
+      if (!r.ok) { setBusy(""); return alert(`第 ${n + 1} 台没存上：${(await r.json().catch(() => ({}))).error || r.status}`); }
+    }
+    onDone();
+  };
+  return (
+    <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">📸 截图里读到 {cars.length} 台</h2>
+          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-800"><X className="w-5 h-5" /></button>
+        </div>
+        <p className="text-sm text-slate-500">看一眼，不对的直接改；不要的点 ✕。</p>
+        <ul className="space-y-2">
+          {cars.map((c, n) => (
+            <li key={n} className="flex items-center gap-2">
+              <input className="min-w-0 flex-1 px-3 py-2.5 border border-slate-300 rounded-xl text-sm" value={c.model} onChange={(e) => edit(n, "model", e.target.value)} />
+              <input className={`w-24 px-3 py-2.5 border rounded-xl text-sm ${c.cny ? "border-slate-300" : "border-amber-400 bg-amber-50"}`}
+                inputMode="decimal" placeholder="¥ 缺" value={c.cny ?? ""} onChange={(e) => edit(n, "cny", e.target.value)} />
+              <button type="button" onClick={() => setCars((cs) => cs.filter((_, i) => i !== n))} className="p-2 text-slate-400 hover:text-red-600"><X className="w-4 h-4" /></button>
+            </li>
+          ))}
+        </ul>
+        <div className="grid grid-cols-3 gap-2">
+          {WHERE.map((w) => (
+            <button key={w[1]} type="button" onClick={() => setWhere(w)}
+              className={`h-12 rounded-xl border text-sm font-semibold ${where[1] === w[1] ? "bg-slate-900 text-white border-slate-900" : "border-slate-300 text-slate-700"}`}>{w[2]}</button>
+          ))}
+        </div>
+        <div className="flex items-center justify-between pt-2">
+          <span className="text-sm text-slate-600">合计 <b>¥{Math.round(total * 100) / 100}</b>{shot.day ? ` · ${shot.day}` : ""}</span>
+          <button type="button" disabled={!!busy || !cars.length} onClick={go}
+            className="px-6 py-3 rounded-xl bg-slate-900 text-white text-base font-semibold disabled:opacity-50">{busy || `登记这 ${cars.length} 台`}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StockForm({ item, onSave, onClose, onShot }: { item: Partial<StockLine>; onSave: (i: Partial<StockLine>) => void; onClose: () => void;
+  onShot: (s: Shot) => void }) {
   const [f, setF] = useState<Partial<StockLine>>(item);
+  const [reading, setReading] = useState("");
   const set = (k: keyof StockLine, v: string | number) => setF((p) => ({ ...p, [k]: v }));
   const num = (k: keyof StockLine) => ({ type: "number", step: "0.01", min: 0, value: (f[k] as number) ?? "",
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => set(k, e.target.value === "" ? 0 : Number(e.target.value)) });
@@ -150,12 +229,26 @@ function StockForm({ item, onSave, onClose }: { item: Partial<StockLine>; onSave
           <h2 className="text-lg font-semibold">{f.id ? "编辑库存" : "登记一台车"}</h2>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-800"><X className="w-5 h-5" /></button>
         </div>
+        {!f.id && (
+          <label className={`flex h-14 items-center justify-center gap-2 rounded-xl border-2 border-dashed text-base font-semibold cursor-pointer ${
+            reading.startsWith("正在") ? "border-slate-300 text-slate-500" : "border-slate-900 text-slate-900"}`}>
+            {reading || "📸 传截图，AI 认车和进价"}
+            <input type="file" accept="image/*" className="hidden" disabled={reading.startsWith("正在")} onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              setReading("正在读截图，大约 20 秒…");
+              readShot(file).then(onShot).catch((err) => setReading(`${err instanceof Error ? err.message : "没读出来"}，再传一张或手填`));
+            }} />
+          </label>
+        )}
+        {!f.id && <p className="text-center text-xs text-slate-400">或者手填一台 👇</p>}
         {/* owner 12-13 (这个可以简单点么): a new car needs a name, the yuan paid and where it is; the rest can wait */}
         <div className="space-y-3">
           {field("车型 *", <input required className={big} placeholder="比如 Ferrari 250 GTO 红" {...txt("model")} />)}
           {field("进货价（人民币）", <input className={big} inputMode="decimal" placeholder="¥" {...num("purchaseCostCny")} />)}
           <div className="grid grid-cols-3 gap-2">
-            {([["InTransit", "China", "🇨🇳 在中国"], ["InTransit", "In transit", "✈️ 在路上"], ["InStock", "NZ", "🇳🇿 到新西兰"]] as const).map(([st, loc, label]) => (
+            {WHERE.map(([st, loc, label]) => (
               <button key={loc} type="button" onClick={() => setF((p) => ({ ...p, status: st, location: loc }))}
                 className={`h-12 rounded-xl border text-sm font-semibold ${f.location === loc ? "bg-slate-900 text-white border-slate-900" : "border-slate-300 text-slate-700"}`}>
                 {label}
