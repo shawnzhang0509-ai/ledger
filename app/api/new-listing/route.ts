@@ -12,7 +12,8 @@ export const maxDuration = 60;
 // brand and the margin at a yuan cost. The driftae-ops server (Bearer METRICS_PUSH_TOKEN) takes the submitted ones
 // (GET ?status=submitted) and says what became of them (action status).
 
-const str = (v: unknown, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
+// the model sometimes writes "null" / "N/A" as text for what it can't see
+const str = (v: unknown, n: number) => (typeof v === "string" && v.trim() && !/^(null|none|n\/?a|unknown|未知|无)$/i.test(v.trim()) ? v.trim().slice(0, n) : null);
 const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number.isFinite(Number(v)) ? Math.round(Number(v) * 100) / 100 : null);
 const median = (xs: number[]) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b), m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
