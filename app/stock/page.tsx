@@ -96,7 +96,7 @@ function StockContent() {
             <table className="w-full text-sm whitespace-nowrap">
               <thead>
                 <tr className="text-left text-slate-500 border-b">
-                  {["车型", "货号", "状态", "在哪", "进货", "空运", "快递", "落地成本", "进货日", "Trade Me", "销售单", ""].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}
+                  {["车型", "货号", "状态", "在哪", "进货（人民币）", "空运", "快递", "落地成本", "进货日", "Trade Me", "销售单", ""].map((h) => <th key={h} className="py-2 pr-4 font-medium">{h}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -106,7 +106,9 @@ function StockContent() {
                     <td className="pr-4">{i.ref || <span className="text-amber-600">缺</span>}</td>
                     <td className="pr-4">{STOCK_LABELS[i.status]}</td>
                     <td className="pr-4 text-slate-500">{i.location || "—"}</td>
-                    <td className="pr-4">{i.purchaseCost ? money(i.purchaseCost) : <span className="text-amber-600">缺</span>}</td>
+                    <td className="pr-4">{/* 人民币本位 (owner 2026-12-16: 这里为啥不直接显示人民币): the yuan paid, with the day's rate and the NZ$ it makes */}
+                      {i.purchaseCostCny ? <>¥{i.purchaseCostCny.toLocaleString("en-NZ")}{i.exchangeRate ? <span className="block text-xs text-slate-400">÷ {i.exchangeRate} = {money(i.purchaseCost)}</span> : null}</>
+                        : i.purchaseCost ? <>{money(i.purchaseCost)}<span className="block text-xs text-slate-400">没填人民币</span></> : <span className="text-amber-600">缺</span>}</td>
                     <td className="pr-4">{money(i.airFreight)}</td>
                     <td className="pr-4">{money(i.courierCost)}</td>
                     <td className="pr-4 font-medium">{money(i.landedCost)}</td>
