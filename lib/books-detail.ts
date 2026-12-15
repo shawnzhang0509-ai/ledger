@@ -19,7 +19,7 @@ function row(label: string, value?: string, sub?: string, flag?: boolean, image?
   return r;
 }
 
-export function booksCard(b: BooksReport, photo: (l: BookLine) => string | null, open?: (l: BookLine) => string) {
+export function booksCard(b: BooksReport, photo: (l: BookLine) => string | null, orderLink?: (l: BookLine) => string) {
   const t = b.totals, name = (l: BookLine) => l.model || l.orderId, day = (l: BookLine) => (l.dateSold || "").slice(5, 10) || "没日期";
   const sales = b.lines.slice(0, 30);
   const done = b.lines.filter((l) => l.complete);
@@ -49,13 +49,13 @@ export function booksCard(b: BooksReport, photo: (l: BookLine) => string | null,
   // card without the picture; each order its photo, what it sold for, the costs and its 毛利 (or what's missing)
   const each = (l: BookLine) => row(name(l), l.returned ? "退回" : l.complete ? `毛利 ${money(l.gp)}` : "缺成本",
     `${day(l)} · 卖 ${money(l.price + l.shipping)} · 进 ${l.purchase ? money(l.purchase) : "—"} · 空运 ${l.air ? money(l.air) : "—"}`,
-    !l.returned && (!l.complete || l.gp < 0), photo(l), open?.(l));
+    !l.returned && (!l.complete || l.gp < 0), photo(l), orderLink?.(l));
   const best = [...done].sort((a, b) => b.gp - a.gp).slice(0, 30);
   const lists = [
     { label: cut(`每一单（最近 ${sales.length} 单）`, 30), rows: sales.map(each) },
     ...(best.length ? [{ label: "毛利从高到低", rows: best.map(each) }] : []),
     ...(open.length ? [{ label: cut(`缺成本（${open.length} 单）`, 30), note: "补上就能算进毛利", rows: open.slice(0, 30).map((l) =>
-      row(name(l), `缺 ${l.missing.length} 项`, `${day(l)} · 缺 ${l.missing.join("、")}`, true, photo(l), open?.(l))) }] : []),
+      row(name(l), `缺 ${l.missing.length} 项`, `${day(l)} · 缺 ${l.missing.join("、")}`, true, photo(l), orderLink?.(l))) }] : []),
   ].slice(0, 3);
   return {
     lists,
