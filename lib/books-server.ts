@@ -4,12 +4,16 @@ import { booksReport, withOpex } from "@/lib/books";
 import { loadSplitEntries } from "@/lib/split-db";
 import { cnyView } from "@/lib/fx";
 import { cnyPerNzdSince } from "@/lib/market-server";
+import { withRates } from "@/lib/stock-server";
 import { STOCK_KEY, StockItem, normalizeStock, stockReport } from "@/lib/stock";
 
 const ORDERS_KEY = "diecast:orders";
 
+// a car with yuan but no rate gets the rate of its day, saved (lib/stock-server.ts)
 export async function loadStock() {
-  return ((await getKvClient().get<StockItem[]>(STOCK_KEY)) || []).map(normalizeStock);
+  const { items, changed } = await withRates(((await getKvClient().get<StockItem[]>(STOCK_KEY)) || []).map(normalizeStock));
+  if (changed) await getKvClient().set(STOCK_KEY, items);
+  return items;
 }
 
 export async function loadBooks() {
