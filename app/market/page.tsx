@@ -84,7 +84,7 @@ const gap = (p: PriceLine) => (p.our_price && rival(p) ? Math.round(((p.our_pric
 const kind = (p: PriceLine): Filter => { const g = gap(p); return g == null ? "alone" : g > DEAR_PCT ? "dear" : "ok"; };
 
 function Prices({ s, run }: { s: MarketReport; run: Run }) {
-  const [order, setOrder] = useState<"default" | "margin" | "cost" | "gap">("gap");   // owner 2026-11-05: which car earns most
+  const [order, setOrder] = useState<"default" | "margin" | "cost" | "gap" | "sold">("gap");   // owner 2026-11-05: which car earns most
   const [filter, setFilter] = useState<Filter>("all");
   const [car, setCar] = useState<string | null>(null);   // ?car=<product id>: brain's 比价 card opens one car here
   useEffect(() => { setCar(new URLSearchParams(window.location.search).get("car")); }, []);
@@ -102,7 +102,8 @@ function Prices({ s, run }: { s: MarketReport; run: Run }) {
   const sorted = order === "default" ? shown : [...shown].sort((a, b) =>
     order === "margin" ? (b.margin_est_nzd ?? -1e9) - (a.margin_est_nzd ?? -1e9)
       : order === "cost" ? (b.goods_cost_nzd ?? -1) - (a.goods_cost_nzd ?? -1)
-        : (gap(b) ?? -1e9) - (gap(a) ?? -1e9));
+        : order === "sold" ? (b.sold ?? 0) - (a.sold ?? 0) || (b.watchers ?? 0) - (a.watchers ?? 0)
+          : (gap(b) ?? -1e9) - (gap(a) ?? -1e9));
   const tile = (f: Filter, icon: string, label: string, count: number, tone: string) => (
     <button key={f} onClick={() => setFilter(filter === f ? "all" : f)}
       className={`flex-1 min-w-[7rem] rounded-2xl p-3 text-left border-2 ${filter === f ? "border-slate-900" : "border-transparent"} ${tone}`}>
@@ -139,8 +140,9 @@ function Prices({ s, run }: { s: MarketReport; run: Run }) {
           </ul>
         </Box>
       )}
+      <SalesVsPrice s={s} open={(id) => { setCar(id); window.history.replaceState(null, "", `/market?car=${encodeURIComponent(id)}`); window.scrollTo(0, 0); }} />
       <div className="flex flex-wrap gap-2 text-sm">
-        {([["gap", "最贵的在前"], ["margin", "最赚的在前"], ["cost", "按进货价"], ["default", "默认"]] as const).map(([k, label]) => (
+        {([["gap", "最贵的在前"], ["sold", "卖得最多的在前"], ["margin", "最赚的在前"], ["cost", "按进货价"], ["default", "默认"]] as const).map(([k, label]) => (
           <button key={k} onClick={() => setOrder(k)}
             className={`px-3 py-1 rounded-full border ${order === k ? "bg-slate-800 text-white border-slate-800" : "border-slate-300 text-slate-600 bg-white"}`}>{label}</button>
         ))}
@@ -150,6 +152,44 @@ function Prices({ s, run }: { s: MarketReport; run: Run }) {
         {sorted.map((p) => <PriceCard key={p.product} p={p} run={run} />)}
       </div>
     </>
+  );
+}
+
+// 价格和销量 (owner 2026-12-15: 把历史销量也放进去，一下子看出价格的相关性): each car a dot, across = how much dearer than
+// the nearest other seller, up = how many we sold since the first sale. Few sales so far: read it as a direction.
+function SalesVsPrice({ s, open }: { s: MarketReport; open: (id: string) => void }) {
+  const pts = s.products.map((p) => ({ p, g: gap(p) })).filter((x): x is { p: PriceLine; g: number } => x.g != null && x.p.sold != null);
+  if (pts.length < 3) return null;
+  const W = 640, H = 220, L = 36, B = 28, T = 10, R = 10;
+  const gx = (g: number) => L + ((Math.max(-40, Math.min(80, g)) + 40) / 120) * (W - L - R);
+  const maxSold = Math.max(1, ...pts.map((x) => x.p.sold as number));
+  const gy = (n: number) => H - B - (n / maxSold) * (H - B - T);
+  const avg = (xs: PriceLine[]) => (xs.length ? (xs.reduce((a, p) => a + (p.sold ?? 0), 0) / xs.length).toFixed(1) : "—");
+  const dear = pts.filter((x) => x.g > DEAR_PCT).map((x) => x.p), ok = pts.filter((x) => x.g <= DEAR_PCT).map((x) => x.p);
+  const seen = new Map<string, number>();   // dots at the same spot step sideways a little
+  return (
+    <Box title="价格和销量：越往右越贵，越往上卖得越多">
+      <p className="text-sm mb-2">🔴 比别人贵 {DEAR_PCT}% 以上的 {dear.length} 台，平均每台卖了 <b>{avg(dear)}</b> 台 · 🟢 差不多或更便宜的 {ok.length} 台，平均每台卖了 <b>{avg(ok)}</b> 台
+        <span className="text-slate-400">（销量从第一单算起，单数还少，只看方向；点一个点看那台车）</span></p>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto">
+        <rect x={gx(DEAR_PCT)} y={T} width={gx(80) - gx(DEAR_PCT)} height={H - B - T} fill="#fef2f2" />
+        <line x1={gx(0)} x2={gx(0)} y1={T} y2={H - B} stroke="#94a3b8" strokeDasharray="3 3" />
+        <line x1={L} x2={W - R} y1={H - B} y2={H - B} stroke="#cbd5e1" />
+        {[-40, -20, 0, 20, 40, 60, 80].map((g) => <text key={g} x={gx(g)} y={H - 10} fontSize="11" textAnchor="middle" fill="#64748b">{g > 0 ? "+" : ""}{g}%</text>)}
+        {Array.from({ length: maxSold + 1 }, (_, n) => <text key={n} x={L - 8} y={gy(n) + 4} fontSize="11" textAnchor="end" fill="#64748b">{n}</text>)}
+        <text x={L} y={T + 2} fontSize="11" fill="#64748b" dy="-2">卖了几台</text>
+        {pts.map(({ p, g }) => {
+          const k = `${Math.round(gx(g) / 8)}-${p.sold}`, i = seen.get(k) ?? 0;
+          seen.set(k, i + 1);
+          return (
+            <circle key={p.product} cx={gx(g) + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 7} cy={gy(p.sold as number)} r={p.sold ? 6 : 4}
+              fill={g > DEAR_PCT ? "#ef4444" : "#10b981"} fillOpacity={p.sold ? 0.9 : 0.45} className="cursor-pointer" onClick={() => open(p.product)}>
+              <title>{p.name}：{g > 0 ? "+" : ""}{g}% · 卖了 {p.sold} 台 · {p.watchers ?? 0} 人收藏</title>
+            </circle>
+          );
+        })}
+      </svg>
+    </Box>
   );
 }
 
@@ -200,6 +240,8 @@ function PriceCard({ p, run, all }: { p: PriceLine; run: Run; all?: boolean }) {
         {bars.length <= 1 && <p className="text-xs text-slate-400">还没找到别家卖同一台车</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2 text-sm">
+        {p.sold != null && <span className={`rounded-full px-2 py-0.5 ${p.sold ? "bg-blue-100 text-blue-800 font-semibold" : "bg-slate-100 text-slate-500"}`}>🛒 卖了 {p.sold} 台</span>}
+        {p.watchers != null && <span className="rounded-full px-2 py-0.5 bg-slate-100 text-slate-600">👀 {p.watchers} 人收藏</span>}
         {p.margin_est_nzd != null && <span className={`rounded-full px-2 py-0.5 ${p.margin_est_nzd < 0 ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-700"}`}>毛利 {nz(p.margin_est_nzd)}</span>}
         <button onClick={editCost} className="rounded-full px-2 py-0.5 border border-slate-300 text-slate-600">
           进货 {p.cost_range ? `¥${p.cost_range[0]}–${p.cost_range[1]}` : p.cost_cny != null ? `¥${p.cost_cny}` : "填"}</button>
