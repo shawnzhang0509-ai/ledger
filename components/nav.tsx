@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 export const PAGES: [string, string][][] = [
   [["/", "总览"]],
   [["/report", "报表"], ["/books", "账本"], ["/split", "分账"]],
-  [["/catalog", "商品与价格"], ["/stock", "库存"], ["/market", "比价"]],
+  [["/new", "上新"], ["/catalog", "商品与价格"], ["/stock", "库存"], ["/market", "比价"]],
   [["/orders", "订单"], ["/photos", "上传照片"]],
   [["/ops", "运营"], ["/team", "bot"]],
 ];
