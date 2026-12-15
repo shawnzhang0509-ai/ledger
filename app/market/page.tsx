@@ -86,9 +86,18 @@ const kind = (p: PriceLine): Filter => { const g = gap(p); return g == null ? "a
 function Prices({ s, run }: { s: MarketReport; run: Run }) {
   const [order, setOrder] = useState<"default" | "margin" | "cost" | "gap">("gap");   // owner 2026-11-05: which car earns most
   const [filter, setFilter] = useState<Filter>("all");
+  const [car, setCar] = useState<string | null>(null);   // ?car=<product id>: brain's 比价 card opens one car here
+  useEffect(() => { setCar(new URLSearchParams(window.location.search).get("car")); }, []);
   const n = { dear: 0, ok: 0, alone: 0 } as Record<"dear" | "ok" | "alone", number>;
   for (const p of s.products) n[kind(p) as "dear" | "ok" | "alone"] += 1;
   const noref = s.products.filter((p) => p.ref_status !== "confirmed").length;
+  const one = car ? s.products.find((p) => p.product === car) : null;
+  if (one) return (
+    <div className="space-y-3 max-w-md">
+      <PriceCard p={one} run={run} all />
+      <button onClick={() => { setCar(null); window.history.replaceState(null, "", "/market"); }} className="text-sm text-blue-600">← 看全部 {s.products.length} 台</button>
+    </div>
+  );
   const shown = s.products.filter((p) => filter === "all" || (filter === "noref" ? p.ref_status !== "confirmed" : kind(p) === filter));
   const sorted = order === "default" ? shown : [...shown].sort((a, b) =>
     order === "margin" ? (b.margin_est_nzd ?? -1e9) - (a.margin_est_nzd ?? -1e9)
@@ -146,14 +155,16 @@ function Prices({ s, run }: { s: MarketReport; run: Run }) {
 
 const REF_ICON: Record<PriceLine["ref_status"], string> = { confirmed: "✅", candidate: "🟡", unknown: "⚪" };
 
-function PriceCard({ p, run }: { p: PriceLine; run: Run }) {
+function PriceCard({ p, run, all }: { p: PriceLine; run: Run; all?: boolean }) {
   const [open, setOpen] = useState(false);
   type Bar = { label: string; price: number; tone: string; url?: string; tag?: string };
   const bars: Bar[] = [];
   if (p.our_price) bars.push({ label: "我们", price: p.our_price, tone: "bg-slate-800" });
   if (p.bayhobbies) bars.push({ label: "Bay Hobbies", price: p.bayhobbies.price, tone: p.bayhobbies.match === "ref" ? "bg-blue-500" : "bg-blue-300",
     url: p.bayhobbies.url ?? undefined, tag: p.bayhobbies.match === "ref" ? "同款" : "同车型" });
-  for (const o of p.others.slice(0, 4)) bars.push({ label: o.source, price: o.total_nzd, tone: o.checked ? "bg-violet-500" : "bg-violet-300", url: o.url,
+  const firstOf = new Set<string>();
+  const each = all ? p.others : p.others.filter((o) => (firstOf.has(o.source) ? false : (firstOf.add(o.source), true)));   // cheapest per shop; one car: all
+  for (const o of each) bars.push({ label: o.source, price: o.total_nzd, tone: o.checked ? "bg-violet-500" : "bg-violet-300", url: o.url,
     tag: [o.checked ? "同款（货号一致）" : "同车型同颜色", o.kind === "ebay" ? "含寄到新西兰运费" : o.shipping_known ? "" : "不含运费"].filter(Boolean).join(" · ") });
   if (p.goods_cost_nzd != null) bars.push({ label: "进货", price: p.goods_cost_nzd, tone: "bg-amber-400" });
   const max = Math.max(1, ...bars.map((b) => b.price));
