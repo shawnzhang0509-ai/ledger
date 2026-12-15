@@ -37,7 +37,7 @@ export interface OrderChange {
   at: string;
   by: string;
   reason: string;
-  changes: Record<string, [number, number]>;
+  changes: Record<string, [number | string, number | string]>;   // a status change: ["Paid", "Cancelled"]
   derived?: string[];   // recomputed, not asked for (purchaseCost from ¥ ÷ rate)
 }
 

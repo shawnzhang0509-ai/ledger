@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
   if (!pushTokenMatches(request.headers.get("authorization")) || !keyMatches(request.headers.get("x-correct-key"))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  let body: { orderId?: string; fields?: Record<string, unknown>; reason?: string; by?: string };
+  let body: { orderId?: string; fields?: Record<string, unknown>; status?: string; reason?: string; by?: string };
   try {
     body = await request.json();
   } catch {
@@ -35,8 +35,14 @@ export async function POST(request: NextRequest) {
   const reason = String(body.reason ?? "").trim().slice(0, 200);
   const by = String(body.by ?? "").trim().slice(0, 40) || "bot";
   const raw = body.fields ?? {};
+  // a status too (owner 2026-12-16: 没有成交 → 去掉这条记录): Cancelled keeps the order out of every number, history kept
+  const STATUSES = ["Pending", "Paid", "Shipped", "Completed", "Cancelled"] as const;
+  const status = body.status == null ? null : String(body.status);
+  if (status !== null && !(STATUSES as readonly string[]).includes(status)) {
+    return NextResponse.json({ error: "status from: " + STATUSES.join(", ") }, { status: 400 });
+  }
   const unknown = Object.keys(raw).filter((k) => !(FIELDS as readonly string[]).includes(k));
-  if (!orderId || !reason || !Object.keys(raw).length || unknown.length) {
+  if (!orderId || !reason || (!Object.keys(raw).length && !status) || unknown.length) {
     return NextResponse.json({ error: "Need orderId, reason and fields from: " + FIELDS.join(", "), unknown }, { status: 400 });
   }
   const fields: Partial<Record<Field, number>> = {};
@@ -53,15 +59,16 @@ export async function POST(request: NextRequest) {
   const at = orders.findIndex((o) => o.orderId === orderId);
   if (at < 0) return NextResponse.json({ error: "No such order", orderId }, { status: 404 });
   const cur = orders[at];
-  const next: Order = { ...cur, ...fields };
+  const next: Order = { ...cur, ...fields, ...(status ? { status: status as Order["status"] } : {}) };
   const derived: string[] = [];
   // purchaseCost (NZD) follows ¥ ÷ rate; with ¥ 0 it would otherwise fall back to the old NZD figure.
   if (("purchaseCostCny" in fields || "exchangeRate" in fields) && !("purchaseCost" in fields)) {
     next.purchaseCost = calculatePurchaseCostNzd(next.purchaseCostCny, next.exchangeRate);
     derived.push("purchaseCost");
   }
-  const changes: Record<string, [number, number]> = {};
+  const changes: Record<string, [number | string, number | string]> = {};
   for (const k of FIELDS) if (cur[k] !== next[k]) changes[k] = [cur[k], next[k]];
+  if (cur.status !== next.status) changes.status = [cur.status, next.status];
   if (!Object.keys(changes).length) {
     return NextResponse.json({ orderId, changed: {}, note: "nothing differs from the books" });
   }

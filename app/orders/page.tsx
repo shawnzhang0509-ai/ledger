@@ -30,6 +30,7 @@ export default function Home() {
 function HomeContent() {
   const { orders, loading, error, createOrder, updateOrder, deleteOrder, refresh } = useOrders();
   const [search, setSearch] = useState("");
+  useEffect(() => { const q = new URLSearchParams(window.location.search).get("q"); if (q) setSearch(q); }, []);   // brain's 账本 card: one order
   const [statusFilter, setStatusFilter] = useState<string>("All");
   const [missingOnly, setMissingOnly] = useState(false);
   const [tools, setTools] = useState(false);
