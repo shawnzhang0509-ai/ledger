@@ -18,10 +18,13 @@ export type MarketDemandProduct = { product: string; name: string; family: strin
   sold: number; site_visitors: number; messenger_starts: number; ad_conversations: number };
 export type Demand = { built: string; days: number; sales_days: number; families: MarketFamily[]; products: MarketDemandProduct[] };
 
-export type Other = { kind: "trademe" | "recorded"; id: string; source: string; total_nzd: number; shipping_known: boolean;
+export type Other = { kind: "trademe" | "ebay" | "recorded"; id: string; source: string; total_nzd: number; shipping_known: boolean;
   checked: boolean; url: string; title: string | null };
 export type PriceLine = {
   product: string; name: string; brand: string | null; ref: string | null; ref_status: RefRow["status"]; colour: string | null;
+  image: string | null;                    // storefront photo
+  ref_confidence: string | null;           // how the ref was settled ("2 家网站一致", "checked" = box label)
+  ref_sources: string[];                   // pages that name this ref (other shops), or "盒子标签"
   our_price: number | null; our_price_from: OurPrice["from"] | null; goods_cost_nzd: number | null;
   margin_est_nzd: number | null;           // our price − goods cost − FREIGHT_EST_NZD (an estimate, not the books)
   cost_cny: number | null;               // the team's entered cost (catalog_costs; a range's high end); null: goods_cost_nzd falls back to the RMB in the image path
@@ -79,16 +82,20 @@ export function marketReport(input: {
       ...input.seen.filter((s) => s.source === "trademe" && s.product_id === p.id && s.price_nzd != null).map((s): Other => ({
         kind: "trademe", id: s.key, source: "Trade Me", total_nzd: s.price_nzd as number, shipping_known: true,
         checked: s.match === "ref", url: s.url ?? `https://www.trademe.co.nz/a/${s.key}`, title: s.title })),
+      ...input.seen.filter((s) => s.source === "ebay" && s.product_id === p.id && s.price_nzd != null).map((s): Other => ({
+        kind: "ebay", id: s.key, source: "eBay", total_nzd: s.price_nzd as number, shipping_known: true,
+        checked: s.match === "ref", url: s.url ?? "https://www.ebay.com.au", title: s.title })),
       ...input.prices.filter((o) => o.product_id === p.id && o.status !== "rejected" && o.at >= cutoff).map((o): Other => ({
         kind: "recorded", id: o.id, source: o.source, total_nzd: o.total_nzd, shipping_known: o.shipping_known,
         checked: o.status === "confirmed", url: o.url, title: null })),
     ].sort((a, b) => a.total_nzd - b.total_nzd);
     const same = [
       ...(bh && bh.match === "ref" ? [{ price: bh.price_nzd as number, source: "Bay Hobbies" }] : []),
-      ...others.filter((o) => o.kind === "trademe" && o.checked).map((o) => ({ price: o.total_nzd, source: "Trade Me" })),
+      ...others.filter((o) => (o.kind === "trademe" || o.kind === "ebay") && o.checked).map((o) => ({ price: o.total_nzd, source: o.source })),
     ].sort((a, b) => a.price - b.price)[0] ?? null;
     return {
       product: p.id, name: p.name, brand: r?.brand ?? p.brand ?? null, ref: r?.ref ?? null, ref_status: r?.status ?? "unknown", colour: r?.colour ?? null,
+      image: p.image ?? null, ref_confidence: r?.confidence ?? null, ref_sources: r?.sources ?? [],
       our_price: our?.price ?? null, our_price_from: our?.from ?? null,
       cost_cny: input.costs?.[p.id] ?? null,
       cost_range: input.costRanges?.[p.id] ?? null,

@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
       return (await setPriceStatus(String(b.id ?? ""), b.status, by, s(b.why, 300))) ? NextResponse.json({ success: true }) : bad("No such price", 404);
     }
     case "seen": {
-      if (!["bayhobbies", "trademe"].includes(b.source) || !Array.isArray(b.rows) || b.rows.length > 2000) return bad("Need source bayhobbies|trademe and rows");
+      if (!["bayhobbies", "trademe", "ebay"].includes(b.source) || !Array.isArray(b.rows) || b.rows.length > 2000) return bad("Need source bayhobbies|trademe|ebay and rows");
       const rows = b.rows.map((r: Record<string, unknown>) => ({ key: String(r.key ?? "").slice(0, 200), product_id: s(r.product_id, 120),
         match: r.match === "ref" ? "ref" : r.match === "model" ? "model" : null, title: s(r.title, 300) ?? "", ref: s(r.ref, 20),
         price_nzd: num(r.price_nzd), url: s(r.url, 1000) })).filter((r: { key: string }) => r.key);

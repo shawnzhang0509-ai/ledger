@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AuthGate } from "@/components/auth-gate";
-import { MarketReport, RADAR_LABELS, REF_LABELS } from "@/lib/market";
+import { MarketReport, PriceLine, RADAR_LABELS, REF_LABELS } from "@/lib/market";
 import { RefreshCw } from "lucide-react";
 
 // The market, kept here: Bay Hobbies and other prices for the same car, maker refs (货号), demand per car family,
@@ -74,19 +74,54 @@ function MarketContent() {
 
 type Run = (body: Record<string, unknown>) => void;
 
+type Filter = "all" | "dear" | "ok" | "alone" | "noref";
+const DEAR_PCT = 15;   // dearer than this vs the nearest same/similar car = red
+const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
+// the nearest other price for a car: same ref first (Bay Hobbies or a checked Trade Me seller), else Bay Hobbies' same model
+// else the cheapest same-looking car (same model, year and colour on eBay or Trade Me; Bay Hobbies' other colour last)
+const rival = (p: PriceLine) => p.market?.price ?? p.others[0]?.total_nzd ?? p.bayhobbies?.price ?? null;
+const gap = (p: PriceLine) => (p.our_price && rival(p) ? Math.round(((p.our_price - (rival(p) as number)) / (rival(p) as number)) * 100) : null);
+const kind = (p: PriceLine): Filter => { const g = gap(p); return g == null ? "alone" : g > DEAR_PCT ? "dear" : "ok"; };
+
 function Prices({ s, run }: { s: MarketReport; run: Run }) {
-  const [order, setOrder] = useState<"default" | "margin" | "cost">("default");   // owner 2026-11-05: which car earns most
+  const [order, setOrder] = useState<"default" | "margin" | "cost" | "gap">("gap");   // owner 2026-11-05: which car earns most
+  const [filter, setFilter] = useState<Filter>("all");
+  const n = { dear: 0, ok: 0, alone: 0 } as Record<"dear" | "ok" | "alone", number>;
+  for (const p of s.products) n[kind(p) as "dear" | "ok" | "alone"] += 1;
+  const noref = s.products.filter((p) => p.ref_status !== "confirmed").length;
+  const shown = s.products.filter((p) => filter === "all" || (filter === "noref" ? p.ref_status !== "confirmed" : kind(p) === filter));
+  const sorted = order === "default" ? shown : [...shown].sort((a, b) =>
+    order === "margin" ? (b.margin_est_nzd ?? -1e9) - (a.margin_est_nzd ?? -1e9)
+      : order === "cost" ? (b.goods_cost_nzd ?? -1) - (a.goods_cost_nzd ?? -1)
+        : (gap(b) ?? -1e9) - (gap(a) ?? -1e9));
+  const tile = (f: Filter, icon: string, label: string, count: number, tone: string) => (
+    <button key={f} onClick={() => setFilter(filter === f ? "all" : f)}
+      className={`flex-1 min-w-[7rem] rounded-2xl p-3 text-left border-2 ${filter === f ? "border-slate-900" : "border-transparent"} ${tone}`}>
+      <div className="text-2xl font-bold">{icon} {count}</div><div className="text-sm">{label}</div>
+    </button>
+  );
+  const total = s.refs.confirmed + s.refs.candidate + s.refs.unknown || 1;
   return (
     <>
-      <p className="text-sm text-slate-500">
-        Bay Hobbies 看于 {nzTime(s.bayhobbies_seen)} · 毛利 = 我们 − 进货价×汇率 − ${s.freight_est_nzd} 运费估计 ·同款 = 同一货号，同车型 = 同一款车别的颜色 · 差 = 我们比 Bay Hobbies 贵多少
-      </p>
+      <div className="flex flex-wrap gap-3">
+        {tile("dear", "🔴", `比别人贵 ${DEAR_PCT}% 以上`, n.dear, "bg-red-50 text-red-800")}
+        {tile("ok", "🟢", "差不多或更便宜", n.ok, "bg-emerald-50 text-emerald-800")}
+        {tile("alone", "⚪", "没找到对手", n.alone, "bg-slate-100 text-slate-700")}
+        {tile("noref", "🔢", "货号没确认", noref, "bg-amber-50 text-amber-800")}
+      </div>
+      <div>
+        <div className="flex h-3 rounded-full overflow-hidden bg-slate-200">
+          <div className="bg-emerald-500" style={{ width: `${(s.refs.confirmed / total) * 100}%` }} />
+          <div className="bg-amber-400" style={{ width: `${(s.refs.candidate / total) * 100}%` }} />
+        </div>
+        <p className="text-xs text-slate-500 mt-1">货号 ✅ 已确认 {s.refs.confirmed} · 🟡 待核对 {s.refs.candidate} · ⚪ 未知 {s.refs.unknown}　｜　Bay Hobbies 看于 {nzTime(s.bayhobbies_seen)} · 毛利 = 我们 − 进货 − ${s.freight_est_nzd} 运费估计</p>
+      </div>
       {s.unchecked_prices.length > 0 && (
         <Box title={`bot 找到、还没人核对的价格（${s.unchecked_prices.length}）`} tone="amber">
           <ul className="space-y-2 text-sm">
             {s.unchecked_prices.map((o) => (
               <li key={o.id} className="flex flex-wrap items-center gap-3">
-                <a href={o.url} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">{o.name} · {o.source} {nz(o.total_nzd)}</a>
+                <a href={o.url} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline">{o.name} · {o.source} {nz(o.total_nzd)} ↗</a>
                 <button onClick={() => run({ action: "price-status", id: o.id, status: "confirmed" })} className="px-2 py-0.5 rounded bg-emerald-600 text-white">是同款</button>
                 <button onClick={() => { const why = prompt("哪里不对？（比如颜色不同、1:43）"); if (why !== null) run({ action: "price-status", id: o.id, status: "rejected", why }); }}
                   className="px-2 py-0.5 rounded border border-slate-300">不是</button>
@@ -95,41 +130,79 @@ function Prices({ s, run }: { s: MarketReport; run: Run }) {
           </ul>
         </Box>
       )}
-      <Box title="我们 vs Bay Hobbies 和其他">
-        <div className="flex gap-2 mb-3 text-sm">
-          {([["default", "默认"], ["margin", "按预估毛利（最赚的在前）"], ["cost", "按进货价"]] as const).map(([k, label]) => (
-            <button key={k} onClick={() => setOrder(k)}
-              className={`px-3 py-1 rounded-full border ${order === k ? "bg-slate-800 text-white border-slate-800" : "border-slate-300 text-slate-600"}`}>{label}</button>
-          ))}
-        </div>
-        <Table head={["车", "货号", "我们", "Bay Hobbies", "差", "进货价", "预估毛利", "其他（Trade Me / 记下的）"]}>
-          {(order === "default" ? s.products : [...s.products].sort((a, b) => order === "margin"
-            ? (b.margin_est_nzd ?? -1e9) - (a.margin_est_nzd ?? -1e9)
-            : (b.goods_cost_nzd ?? -1) - (a.goods_cost_nzd ?? -1))).map((p) => (
-            <tr key={p.product} className="border-t border-slate-100 align-top">
-              <td className="py-2 pr-3">{p.name}</td>
-              <td className="pr-3 whitespace-nowrap">{p.ref ?? "—"} <span className="text-xs text-slate-400">{REF_LABELS[p.ref_status]}</span></td>
-              <td className="pr-3">{nz(p.our_price)}</td>
-              <td className="pr-3 whitespace-nowrap">{p.bayhobbies ? (
-                <a href={p.bayhobbies.url ?? "#"} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline" title={p.bayhobbies.title}>
-                  {nz(p.bayhobbies.price)} <span className="text-xs text-slate-500">{p.bayhobbies.match === "ref" ? "同款" : "同车型"}</span></a>) : "—"}</td>
-              <td className={`pr-3 font-semibold ${(p.vs_bayhobbies_pct ?? 0) > 15 ? "text-red-600" : "text-emerald-600"}`}>
-                {p.vs_bayhobbies_pct == null ? "—" : `${p.vs_bayhobbies_pct > 0 ? "+" : ""}${p.vs_bayhobbies_pct}%`}</td>
-              <td className="pr-3 whitespace-nowrap text-slate-500">{nz(p.goods_cost_nzd)}{" "}
-                <button onClick={() => { const cny = prompt("进货价（人民币，可以填区间 250-300，留空 = 清除）", p.cost_range ? p.cost_range.join("-") : p.cost_cny != null ? String(p.cost_cny) : ""); if (cny !== null) run({ action: "cost", product_id: p.product, cny: cny.trim() }); }}
-                  className="text-blue-600 hover:underline">{p.cost_range ? `¥${p.cost_range[0]}–${p.cost_range[1]}` : p.cost_cny != null ? `¥${p.cost_cny}` : "填"}</button></td>
-              <td className={`pr-3 ${p.margin_est_nzd != null && p.margin_est_nzd < 0 ? "text-red-600" : "text-slate-500"}`}>{nz(p.margin_est_nzd)}</td>
-              <td className="text-xs">
-                {p.others.map((o) => (
-                  <a key={o.kind + o.id} href={o.url} target="_blank" rel="noreferrer" className="block text-blue-600 hover:underline">
-                    {o.source} {nz(o.total_nzd)}{o.shipping_known ? "" : "（不含运费）"}{o.checked ? "" : "？"}</a>
-                ))}
-              </td>
-            </tr>
-          ))}
-        </Table>
-      </Box>
+      <div className="flex flex-wrap gap-2 text-sm">
+        {([["gap", "最贵的在前"], ["margin", "最赚的在前"], ["cost", "按进货价"], ["default", "默认"]] as const).map(([k, label]) => (
+          <button key={k} onClick={() => setOrder(k)}
+            className={`px-3 py-1 rounded-full border ${order === k ? "bg-slate-800 text-white border-slate-800" : "border-slate-300 text-slate-600 bg-white"}`}>{label}</button>
+        ))}
+        <span className="text-slate-400 self-center">{sorted.length} 台</span>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {sorted.map((p) => <PriceCard key={p.product} p={p} run={run} />)}
+      </div>
     </>
+  );
+}
+
+const REF_ICON: Record<PriceLine["ref_status"], string> = { confirmed: "✅", candidate: "🟡", unknown: "⚪" };
+
+function PriceCard({ p, run }: { p: PriceLine; run: Run }) {
+  const [open, setOpen] = useState(false);
+  type Bar = { label: string; price: number; tone: string; url?: string; tag?: string };
+  const bars: Bar[] = [];
+  if (p.our_price) bars.push({ label: "我们", price: p.our_price, tone: "bg-slate-800" });
+  if (p.bayhobbies) bars.push({ label: "Bay Hobbies", price: p.bayhobbies.price, tone: p.bayhobbies.match === "ref" ? "bg-blue-500" : "bg-blue-300",
+    url: p.bayhobbies.url ?? undefined, tag: p.bayhobbies.match === "ref" ? "同款" : "同车型" });
+  for (const o of p.others.slice(0, 4)) bars.push({ label: o.source, price: o.total_nzd, tone: o.checked ? "bg-violet-500" : "bg-violet-300", url: o.url,
+    tag: [o.checked ? "同款（货号一致）" : "同车型同颜色", o.kind === "ebay" ? "含寄到新西兰运费" : o.shipping_known ? "" : "不含运费"].filter(Boolean).join(" · ") });
+  if (p.goods_cost_nzd != null) bars.push({ label: "进货", price: p.goods_cost_nzd, tone: "bg-amber-400" });
+  const max = Math.max(1, ...bars.map((b) => b.price));
+  const g = gap(p);
+  const editCost = () => { const cny = prompt("进货价（人民币，可以填区间 250-300，留空 = 清除）", p.cost_range ? p.cost_range.join("-") : p.cost_cny != null ? String(p.cost_cny) : ""); if (cny !== null) run({ action: "cost", product_id: p.product, cny: cny.trim() }); };
+  const confirmRef = () => { const ref = prompt("盒子标签上的货号（比如 182805）", p.ref ?? ""); if (ref) run({ action: "ref", product_id: p.product, ref: ref.trim(), status: "confirmed", sources: ["盒子标签（页面确认）"] }); };
+  return (
+    <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 flex flex-col gap-3">
+      <div className="flex gap-3">
+        {p.image ? <img src={p.image} alt="" loading="lazy" className="w-20 h-20 shrink-0 rounded-xl object-cover bg-slate-100" /> : <div className="w-20 h-20 shrink-0 rounded-xl bg-slate-100" />}
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold text-slate-900 leading-snug line-clamp-2">{p.name}</div>
+          <button onClick={() => setOpen(!open)} className="mt-1 text-sm text-slate-600 hover:text-slate-900">
+            {p.brand ?? ""} {p.ref ?? "货号？"} {REF_ICON[p.ref_status]} <span className="text-xs text-slate-400">{p.ref_confidence === "checked" ? "盒子" : p.ref_confidence ?? REF_LABELS[p.ref_status]} {open ? "▲" : "▼"}</span>
+          </button>
+        </div>
+        {g != null && <div className={`self-start shrink-0 rounded-full px-2 py-0.5 text-sm font-bold ${g > DEAR_PCT ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700"}`}>{g > 0 ? "+" : ""}{g}%</div>}
+      </div>
+      <div className="space-y-1.5">
+        {bars.map((b, i) => {
+          const row = (
+            <div className="flex items-center gap-2 text-sm">
+              <span className="w-24 shrink-0 truncate text-slate-600">{b.label}{b.url ? " ↗" : ""}</span>
+              <div className="flex-1 h-4 bg-slate-100 rounded-full overflow-hidden"><div className={`h-full rounded-full ${b.tone}`} style={{ width: `${(b.price / max) * 100}%` }} /></div>
+              <span className="w-14 shrink-0 text-right font-medium tabular-nums">{nz(b.price)}</span>
+            </div>
+          );
+          return b.url ? (
+            <a key={i} href={b.url} target="_blank" rel="noreferrer" className="block rounded-lg hover:bg-blue-50 -mx-1 px-1" title={b.tag}>{row}
+              {b.tag && <div className="text-[11px] text-slate-400 pl-24 ml-2 -mt-0.5">{b.tag}</div>}</a>
+          ) : <div key={i}>{row}</div>;
+        })}
+        {bars.length <= 1 && <p className="text-xs text-slate-400">还没找到别家卖同一台车</p>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        {p.margin_est_nzd != null && <span className={`rounded-full px-2 py-0.5 ${p.margin_est_nzd < 0 ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-700"}`}>毛利 {nz(p.margin_est_nzd)}</span>}
+        <button onClick={editCost} className="rounded-full px-2 py-0.5 border border-slate-300 text-slate-600">
+          进货 {p.cost_range ? `¥${p.cost_range[0]}–${p.cost_range[1]}` : p.cost_cny != null ? `¥${p.cost_cny}` : "填"}</button>
+      </div>
+      {open && (
+        <div className="rounded-xl bg-slate-50 p-2 text-sm space-y-1">
+          <div className="text-xs text-slate-500">货号来源（点开看别人的页面）</div>
+          {p.ref_sources.length ? p.ref_sources.map((u) => u.startsWith("http")
+            ? <a key={u} href={u} target="_blank" rel="noreferrer" className="block text-blue-600 hover:underline truncate">{host(u)} ↗</a>
+            : <div key={u} className="text-slate-600">{u}</div>) : <div className="text-slate-400">还没有</div>}
+          <button onClick={confirmRef} className="mt-1 px-2 py-0.5 rounded border border-slate-300 bg-white">按盒子确认货号</button>
+        </div>
+      )}
+    </section>
   );
 }
 
