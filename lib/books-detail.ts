@@ -44,7 +44,20 @@ export function booksCard(b: BooksReport, photo: (l: BookLine) => string | null)
       "成交费 + Ping 手续费", "none"),
   ];
   const chron = b.months.filter((m) => m.month !== "unknown").slice(0, 12).reverse();
+  // the picture's table as lists in the card itself (owner 2026-12-15: 这个也能做成卡片么): with lists, brain shows the
+  // card without the picture; each order its photo, what it sold for, the costs and its 毛利 (or what's missing)
+  const each = (l: BookLine) => row(name(l), l.returned ? "退回" : l.complete ? `毛利 ${money(l.gp)}` : "缺成本",
+    `${day(l)} · 卖 ${money(l.price + l.shipping)} · 进 ${l.purchase ? money(l.purchase) : "—"} · 空运 ${l.air ? money(l.air) : "—"}`,
+    !l.returned && (!l.complete || l.gp < 0), photo(l));
+  const best = [...done].sort((a, b) => b.gp - a.gp).slice(0, 30);
+  const lists = [
+    { label: cut(`每一单（最近 ${sales.length} 单）`, 30), rows: sales.map(each) },
+    ...(best.length ? [{ label: "毛利从高到低", rows: best.map(each) }] : []),
+    ...(open.length ? [{ label: cut(`缺成本（${open.length} 单）`, 30), note: "补上就能算进毛利", rows: open.slice(0, 30).map((l) =>
+      row(name(l), `缺 ${l.missing.length} 项`, `${day(l)} · 缺 ${l.missing.join("、")}`, true, photo(l))) }] : []),
+  ].slice(0, 3);
   return {
+    lists,
     title: "Driftae 账本 · 纽币",
     text: cut(`${t.orders} 单，销售额 ${money(t.revenue)}；算清的 ${t.complete} 单毛利 ${money(t.completeGp)}${open.length ? `；${open.length} 单缺成本` : ""}`, 200),
     ...(chron.length ? { period: `${chron[0].month} ~ ${chron[chron.length - 1].month}` } : {}),
