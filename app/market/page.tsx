@@ -78,7 +78,8 @@ type Filter = "all" | "dear" | "ok" | "alone" | "noref";
 const DEAR_PCT = 15;   // dearer than this vs the nearest same/similar car = red
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
 // the nearest other price for a car: same ref first (Bay Hobbies or a checked Trade Me seller), else Bay Hobbies' same model
-const rival = (p: PriceLine) => p.market?.price ?? p.bayhobbies?.price ?? null;
+// else the cheapest same-looking car (same model, year and colour on eBay or Trade Me; Bay Hobbies' other colour last)
+const rival = (p: PriceLine) => p.market?.price ?? p.others[0]?.total_nzd ?? p.bayhobbies?.price ?? null;
 const gap = (p: PriceLine) => (p.our_price && rival(p) ? Math.round(((p.our_price - (rival(p) as number)) / (rival(p) as number)) * 100) : null);
 const kind = (p: PriceLine): Filter => { const g = gap(p); return g == null ? "alone" : g > DEAR_PCT ? "dear" : "ok"; };
 
@@ -152,8 +153,8 @@ function PriceCard({ p, run }: { p: PriceLine; run: Run }) {
   if (p.our_price) bars.push({ label: "我们", price: p.our_price, tone: "bg-slate-800" });
   if (p.bayhobbies) bars.push({ label: "Bay Hobbies", price: p.bayhobbies.price, tone: p.bayhobbies.match === "ref" ? "bg-blue-500" : "bg-blue-300",
     url: p.bayhobbies.url ?? undefined, tag: p.bayhobbies.match === "ref" ? "同款" : "同车型" });
-  for (const o of p.others) bars.push({ label: o.source, price: o.total_nzd, tone: o.checked ? "bg-violet-500" : "bg-violet-300", url: o.url,
-    tag: `${o.checked ? "" : "未核对 "}${o.shipping_known ? "" : "不含运费"}`.trim() || undefined });
+  for (const o of p.others.slice(0, 4)) bars.push({ label: o.source, price: o.total_nzd, tone: o.checked ? "bg-violet-500" : "bg-violet-300", url: o.url,
+    tag: [o.checked ? "同款（货号一致）" : "同车型同颜色", o.kind === "ebay" ? "含寄到新西兰运费" : o.shipping_known ? "" : "不含运费"].filter(Boolean).join(" · ") });
   if (p.goods_cost_nzd != null) bars.push({ label: "进货", price: p.goods_cost_nzd, tone: "bg-amber-400" });
   const max = Math.max(1, ...bars.map((b) => b.price));
   const g = gap(p);
