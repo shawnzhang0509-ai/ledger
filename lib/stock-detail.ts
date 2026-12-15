@@ -26,12 +26,12 @@ export function stockCard(s: StockReport, origin: string) {
   const lists = [
     { label: `在库 · 已上架 ${here.length} 台`, note: here.length > 30 ? "列前 30 台" : "", rows: here.slice(0, 30).map(row) },
     ...(coming.length ? [{ label: `在途 ${coming.length} 台`, note: "", rows: coming.slice(0, 30).map(row) }] : []),
-    ...(flagged.length ? [{ label: `要核对 ${s.flags.length} 条`, note: "点一行去改", rows: flagged }] : []),
+    ...(flagged.length ? [{ label: `要核对 ${s.flags.length} 台`, note: "点一行去改", rows: flagged }] : []),
   ].map((l) => ({ label: cut(l.label, 30), ...(l.note ? { note: l.note } : {}), rows: l.rows }));
   return {
     title: "Driftae 库存",
     text: cut(`在库 ${t.inStock} 台，落地成本 ${money(t.stockCost)}；已上架 ${t.listed} 台，本月卖出 ${t.soldThisMonth} 台`, 200),
-    confidence: s.flags.length ? { level: "medium" as const, note: cut(`${s.flags.length} 条要核对`, 80) } : { level: "high" as const },
+    confidence: s.flags.length ? { level: "medium" as const, note: cut(`${s.flags.length} 台要核对`, 80) } : { level: "high" as const },
     metrics: [
       { label: "在库台数", value: t.inStock, unit: "台", good: "none" as const },
       { label: "在库成本（落地）", value: Math.round(t.stockCost * 100) / 100, unit: "$", good: "none" as const },

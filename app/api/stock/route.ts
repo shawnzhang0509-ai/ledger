@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getKvClient } from "@/lib/kv";
 import { STOCK_KEY, StockItem, normalizeStock } from "@/lib/stock";
 import { isAuthenticated } from "@/lib/session";
+import { withRates } from "@/lib/stock-server";
+import { loadStock } from "@/lib/books-server";
 
 // The /stock page (signed-in admin): people may change any value here, bots only go through /api/stock/bot.
 // Selling and returning go through the bot actions too, so a cost always moves between stock and the books.
@@ -16,9 +18,8 @@ function pick(body: Record<string, unknown>) {
   return out as Partial<StockItem>;
 }
 
-async function load() {
-  return ((await getKvClient().get<StockItem[]>(STOCK_KEY)) || []).map(normalizeStock);
-}
+// every read and write fills a missing rate (lib/stock-server.ts), so cars saved before that get their NZ$ cost too
+const load = loadStock;
 
 export async function GET(request: NextRequest) {
   if (!isAuthenticated(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -33,8 +34,9 @@ export async function POST(request: NextRequest) {
   const stock = await load();
   const item = normalizeStock({ location: "NZ", ...pick(body), id: crypto.randomUUID(), createdAt: now, updatedAt: now });
   stock.push(item);
-  await getKvClient().set(STOCK_KEY, stock);
-  return NextResponse.json(item, { status: 201 });
+  const saved = (await withRates(stock)).items;
+  await getKvClient().set(STOCK_KEY, saved);
+  return NextResponse.json(saved[saved.length - 1], { status: 201 });
 }
 
 export async function PATCH(request: NextRequest) {
@@ -46,8 +48,9 @@ export async function PATCH(request: NextRequest) {
   const next = { ...stock[at], ...pick(body), updatedAt: new Date().toISOString() };
   if (next.status === "Sold" && !next.soldAt) next.soldAt = new Date().toISOString().slice(0, 10);
   stock[at] = normalizeStock(next);
-  await getKvClient().set(STOCK_KEY, stock);
-  return NextResponse.json(stock[at]);
+  const saved = (await withRates(stock)).items;
+  await getKvClient().set(STOCK_KEY, saved);
+  return NextResponse.json(saved[at]);
 }
 
 export async function DELETE(request: NextRequest) {

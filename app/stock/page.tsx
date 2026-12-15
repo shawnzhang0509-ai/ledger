@@ -75,7 +75,7 @@ function StockContent() {
         </div>
 
         {s.flags.length > 0 && (
-          <Box title={`需要核对（${s.flags.length} 条）`} tone="amber">
+          <Box title={`需要核对（${s.flags.length} 台）`} tone="amber">
             <ul className="list-disc ml-5 space-y-1 text-sm text-slate-700">
               {s.flags.map((f, n) => <li key={n}><a href={`#${f.id}`} className="font-medium text-slate-800 hover:underline">{f.model}</a>：{f.flag}</li>)}
             </ul>

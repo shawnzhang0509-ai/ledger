@@ -121,6 +121,6 @@ export function stockReport(raw: Partial<StockItem>[], now = new Date()): StockR
       soldThisMonth: items.filter((i) => i.status === "Sold" && i.soldAt.slice(0, 7) === today.slice(0, 7)).length,
       byStatus,
     },
-    flags: lines.flatMap((l) => l.flags.map((flag) => ({ id: l.id, model: l.model, flag }))),
+    flags: lines.filter((l) => l.flags.length).map((l) => ({ id: l.id, model: l.model, flag: l.flags.join("；") })),   // one row per car
   };
 }
