@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AuthGate } from "@/components/auth-gate";
-import { MarketReport, PriceLine, RADAR_LABELS, REF_LABELS } from "@/lib/market";
+import { MarketReport, Other, PriceLine, RADAR_LABELS, REF_LABELS } from "@/lib/market";
 import { RefreshCw } from "lucide-react";
 
 // The market, kept here: Bay Hobbies and other prices for the same car, maker refs (货号), demand per car family,
@@ -82,8 +82,30 @@ const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./,
 const rival = (p: PriceLine) => p.market?.price ?? p.others[0]?.total_nzd ?? p.bayhobbies?.price ?? null;
 const gap = (p: PriceLine) => (p.our_price && rival(p) ? Math.round(((p.our_price - (rival(p) as number)) / (rival(p) as number)) * 100) : null);
 const kind = (p: PriceLine): Filter => { const g = gap(p); return g == null ? "alone" : g > DEAR_PCT ? "dear" : "ok"; };
+// 🇳🇿 only New Zealand sellers (owner 2026-12-15: 仅新西兰本地卖家的比较，剔除 eBay 和不剔除两个模式): other Trade Me
+// sellers, Bay Hobbies and recorded .nz shops; eBay (worldwide, postage to NZ included) only in 🌏.
+type Mode = "nz" | "all";
+const isLocal = (o: Other) => o.kind === "trademe" || (o.kind === "recorded" && host(o.url).endsWith(".nz"));
+const inMode = (p: PriceLine, mode: Mode): PriceLine => {
+  if (mode === "all") return p;
+  const others = p.others.filter(isLocal);
+  const same = [...(p.bayhobbies?.match === "ref" ? [{ price: p.bayhobbies.price, source: "Bay Hobbies" }] : []),
+    ...others.filter((o) => o.checked).map((o) => ({ price: o.total_nzd, source: o.source }))].sort((a, b) => a.price - b.price)[0] ?? null;
+  return { ...p, others, market: same };
+};
 
-function Prices({ s, run }: { s: MarketReport; run: Run }) {
+function Prices({ s: raw, run }: { s: MarketReport; run: Run }) {
+  const [mode, setModeState] = useState<Mode>("nz");
+  useEffect(() => { try { if (localStorage.getItem("market-mode") === "all") setModeState("all"); } catch { /* private mode */ } }, []);
+  const setMode = (m: Mode) => { setModeState(m); try { localStorage.setItem("market-mode", m); } catch { /* private mode */ } };
+  const s = { ...raw, products: raw.products.map((p) => inMode(p, mode)) };
+  const modes = (
+    <div className="inline-flex rounded-full bg-slate-200 p-1 text-sm">
+      {([["nz", "🇳🇿 只看新西兰卖家"], ["all", "🌏 含 eBay 海外"]] as const).map(([k, label]) => (
+        <button key={k} onClick={() => setMode(k)} className={`px-3 py-1 rounded-full ${mode === k ? "bg-white shadow font-semibold text-slate-900" : "text-slate-600"}`}>{label}</button>
+      ))}
+    </div>
+  );
   const [order, setOrder] = useState<"default" | "margin" | "cost" | "gap" | "sold">("gap");   // owner 2026-11-05: which car earns most
   const [filter, setFilter] = useState<Filter>("all");
   const [car, setCar] = useState<string | null>(null);   // ?car=<product id>: brain's 比价 card opens one car here
@@ -94,6 +116,7 @@ function Prices({ s, run }: { s: MarketReport; run: Run }) {
   const one = car ? s.products.find((p) => p.product === car) : null;
   if (one) return (
     <div className="space-y-3 max-w-md">
+      {modes}
       <PriceCard p={one} run={run} all />
       <button onClick={() => { setCar(null); window.history.replaceState(null, "", "/market"); }} className="text-sm text-blue-600">← 看全部 {s.products.length} 台</button>
     </div>
@@ -113,6 +136,8 @@ function Prices({ s, run }: { s: MarketReport; run: Run }) {
   const total = s.refs.confirmed + s.refs.candidate + s.refs.unknown || 1;
   return (
     <>
+      <div className="flex flex-wrap items-center gap-3">{modes}
+        <span className="text-xs text-slate-500">{mode === "nz" ? "对手：Trade Me 别家、Bay Hobbies、记下的 .nz 网店" : "对手再加 eBay 全球卖家（含寄到新西兰的运费，按当天汇率换成纽币）"}</span></div>
       <div className="flex flex-wrap gap-3">
         {tile("dear", "🔴", `比别人贵 ${DEAR_PCT}% 以上`, n.dear, "bg-red-50 text-red-800")}
         {tile("ok", "🟢", "差不多或更便宜", n.ok, "bg-emerald-50 text-emerald-800")}
