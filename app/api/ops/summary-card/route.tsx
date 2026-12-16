@@ -227,9 +227,12 @@ export async function GET(request: NextRequest) {
         ...(part === "cars" && label === "还缺" ? { detail: { rows: missingRows.length ? missingRows : [brainRow("全部都有进货价了")], note: "点一台去填，可以填区间" } } : {}) }] : [];
     }).slice(0, 8);
     const lists = part === "cars"
-      ? sorts.map(([name, by]) => ({ label: cut(`${name}（${live.length} 台）`, 30),
-          note: cut(`毛利≈ 售价 − Trade Me 费 ${Math.round(feePct * 100)}% − 进货 − 空运 $65（1:12 $100）${live.length > 30 ? "；列前 30 台" : ""}`, 80),
-          rows: [...live].sort(by).slice(0, 30).map(carRow) }))
+      // one list, the orders as chips the reader taps (brain lists.views; owner 2026-12-16: 按关注 按销量排…我自己点)
+      ? [(() => {
+          const note = cut(`毛利≈ 售价 − Trade Me 费 ${Math.round(feePct * 100)}% − 进货 − 空运 $65（1:12 $100）${live.length > 30 ? "；列前 30 台" : ""}`, 80);
+          const [first, ...rest] = sorts.map(([name, by]) => ({ name: cut(name, 12), note, rows: [...live].sort(by).slice(0, 30).map(carRow) }));
+          return { label: cut(`在售 ${live.length} 台`, 30), ...first, views: rest };
+        })()]
       : blocks.map((b) => ({
           label: cut(b.title, 30),
           ...(b.note || (!b.lines.length && b.empty) ? { note: cut(b.lines.length ? b.note : b.empty, 80) } : {}),
