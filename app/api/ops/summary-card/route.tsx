@@ -11,6 +11,7 @@ import { isAuthenticated, pushTokenMatches } from "@/lib/session";
 // ?part=cars (在售) is every live car with its photo (Trade Me's first photo, from the snapshot). Ads and Trade Me come from the
 // ops snapshot driftae-ops pushes every 30 min (`dt dashboard --push`). `dt ops card` saves it, the bot sends it.
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;   // ?part=cars fetches ~45 photos and renders a tall picture: past the default limit it timed out (2026-12-16)
 
 type CarRef = { label?: string; product?: string | null; photo?: string | null };
 type Brief = CarRef & { listing_id: number; title: string; price: number | null; views: number; watchers: number };
@@ -74,7 +75,9 @@ async function inline(url: string): Promise<string | null> {
     const r = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (driftae-ledger)" }, signal: AbortSignal.timeout(6000) });
     const type = r.headers.get("content-type") ?? "";
     if (!r.ok || !/^image\/(jpeg|png)/.test(type)) return null;
-    return `data:${type.split(";")[0]};base64,${Buffer.from(await r.arrayBuffer()).toString("base64")}`;
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > 250_000) return null;   // a row photo is 96×72: one huge original made the 在售 picture (45 cars) take over a minute to render
+    return `data:${type.split(";")[0]};base64,${buf.toString("base64")}`;
   } catch {
     return null;
   }
