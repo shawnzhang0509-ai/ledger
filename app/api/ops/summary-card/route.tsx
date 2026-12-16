@@ -102,19 +102,38 @@ export async function GET(request: NextRequest) {
   const takenIn = doneSales.reduce((t, l) => t + l.price + l.shipping, 0);
   const feePct = takenIn ? doneSales.reduce((t, l) => t + l.fee, 0) / takenIn : 0.12;
   const freightFor = (title?: string | null) => (/\b1[:/]12\b/.test(title ?? "") ? 100 : 65);
+  // A car sold before has its 进货价 in the books even when the catalogue has none (owner 2026-12-16: 怎么可能出现卖过，还缺
+  // 成本的): the latest sale whose title's every word is in this listing's (spaces and signs left out, so "450 SL" finds
+  // "450SL"), at that sale's rate.
+  const squash = (t: string) => t.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const soldCost = (title?: string | null) => {
+    const hay = squash(title ?? "");
+    if (!hay) return null;
+    const hit = books.lines.filter((l) => !l.returned && l.purchase > 0).sort((a, b) => b.dateSold.localeCompare(a.dateSold)).find((l) => {
+        const words = l.model.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+        return words.length >= 3 && words.every((w) => hay.includes(w));
+      });
+    return hit ? hit.purchase : null;
+  };
+  const goodsCost = (product?: string | null, title?: string | null) => {
+    const p = product ? priceOf.get(product) : undefined;
+    return p?.goods_cost_nzd ?? soldCost(title ?? p?.name);
+  };
   const estimate = (product?: string | null, listed?: number | null, title?: string | null) => {
     const p = product ? priceOf.get(product) : undefined;
     const price = listed ?? p?.our_price ?? null;
-    return price == null || !p || p.goods_cost_nzd == null ? null : price * (1 - feePct) - p.goods_cost_nzd - freightFor(title ?? p.name);
+    const cost = goodsCost(product, title);
+    return price == null || cost == null ? null : price * (1 - feePct) - cost - freightFor(title ?? p?.name);
   };
   // 售价 = what the listing really asks (the report's our_price misses relisted cars)
   const costLine = (product?: string | null, listed?: number | null, title?: string | null) => {
     const p = product ? priceOf.get(product) : undefined;
     const price = listed ?? p?.our_price ?? null;
     const sale = price != null ? `售价 ${money0(price)}` : null;
-    if (!p || p.goods_cost_nzd == null) return ["成本缺", sale].filter(Boolean).join(" · ");
+    const cost = goodsCost(product, title);
+    if (cost == null) return ["成本缺", sale].filter(Boolean).join(" · ");
     const est = estimate(product, listed, title);
-    return [`进货 ${money0(p.goods_cost_nzd)}`, sale, est != null ? `预估毛利 ${money0(est)}` : null].filter(Boolean).join(" · ");
+    return [`进货 ${money0(cost)}`, sale, est != null ? `预估毛利 ${money0(est)}` : null].filter(Boolean).join(" · ");
   };
   const s = (snap ?? {}) as Snap;
   const now = new Date();
@@ -163,7 +182,7 @@ export async function GET(request: NextRequest) {
     empty: "关注量数据还没推过来" };
   // 进货价还缺哪些 (owner 2026-11-05 "你记着总览车图都标里面"): every catalogue car without an entered 进货价, so the
   // gap shrinks on the picture as the team fills it (bot: 「<车> 进货价 ¥N」, or the 商品与价格 page)
-  const noCost = (market?.products ?? []).filter((p) => p.cost_cny == null);
+  const noCost = (market?.products ?? []).filter((p) => p.cost_cny == null && soldCost(p.name) == null);
   const costB: Block = { title: "进货价还缺哪些", kpis: market ? [["已填", `${(market.products.length - noCost.length)} 台`, C.green],
       ["还缺", `${noCost.length} 台`, noCost.length ? C.amber : C.green]] : [],
     // names only, three to a row: the cars picture is already near WeChat's height limit
@@ -208,9 +227,12 @@ export async function GET(request: NextRequest) {
         ...(part === "cars" && label === "还缺" ? { detail: { rows: missingRows.length ? missingRows : [brainRow("全部都有进货价了")], note: "点一台去填，可以填区间" } } : {}) }] : [];
     }).slice(0, 8);
     const lists = part === "cars"
-      ? sorts.map(([name, by]) => ({ label: cut(`${name}（${live.length} 台）`, 30),
-          note: cut(`毛利≈ 售价 − Trade Me 费 ${Math.round(feePct * 100)}% − 进货 − 空运 $65（1:12 $100）${live.length > 30 ? "；列前 30 台" : ""}`, 80),
-          rows: [...live].sort(by).slice(0, 30).map(carRow) }))
+      // one list, the orders as chips the reader taps (brain lists.views; owner 2026-12-16: 按关注 按销量排…我自己点)
+      ? [(() => {
+          const note = cut(`毛利≈ 售价 − Trade Me 费 ${Math.round(feePct * 100)}% − 进货 − 空运 $65（1:12 $100）${live.length > 30 ? "；列前 30 台" : ""}`, 80);
+          const [first, ...rest] = sorts.map(([name, by]) => ({ name: cut(name, 12), note, rows: [...live].sort(by).slice(0, 30).map(carRow) }));
+          return { label: cut(`在售 ${live.length} 台`, 30), ...first, views: rest };
+        })()]
       : blocks.map((b) => ({
           label: cut(b.title, 30),
           ...(b.note || (!b.lines.length && b.empty) ? { note: cut(b.lines.length ? b.note : b.empty, 80) } : {}),
