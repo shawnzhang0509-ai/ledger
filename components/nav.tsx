@@ -6,8 +6,9 @@ import { useEffect, useRef, useState } from "react";
 // One bar on every page, the same everywhere (owner 2026-12-11: 找个商品与价格去这么拐弯抹角的地方): any page is one tap
 // from any other. Grouped money · goods · orders · running; each page has one name, the one on its title.
 export const PAGES: [string, string][][] = [
-  [["/", "总览"]],
-  [["/report", "报表"], ["/books", "账本"], ["/split", "分账"]],
+  // 报表 first, 账本 is 流水账 (owner 2026-12-16: 这个是不是其实是流水账…报表放前面一些)
+  [["/report", "报表"], ["/", "总览"]],
+  [["/books", "流水账"], ["/split", "分账"]],
   [["/new", "上新"], ["/catalog", "商品与价格"], ["/stock", "库存"], ["/market", "比价"]],
   [["/orders", "订单"], ["/photos", "上传照片"]],
   [["/ops", "运营"], ["/team", "bot"]],

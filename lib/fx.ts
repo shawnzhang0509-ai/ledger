@@ -13,6 +13,7 @@ export type CnyView = {
   exchanges: FxLine[];
   held: { nzd: number; book: number; bookRate: number | null; todayRate: number; worth: number; unrealized: number };
   rateDay: string;           // the day today's rate is from
+  sales: Record<string, { rate: number; gp: number | null }>;   // each sale: its rate, its profit in yuan (null until costs are in)
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -42,12 +43,16 @@ export function cnyView(lines: BookLine[], months: Month[], rows: SplitEntry[], 
 
   type Ev = { day: string; order: number; nzd: number; rate: number; ex?: SplitEntry };
   const evs: Ev[] = [];
+  const sales: CnyView["sales"] = {};
   for (const l of lines) {
     if (!l.dateSold) continue;
     const rate = l.rate > 0 ? l.rate : at(l.dateSold);
+    sales[l.orderId] = { rate, gp: null };
     if (l.complete) {   // 车的利润: the sale at its day's rate, the purchase as the yuan really paid
       const purchaseCny = l.cny > 0 ? l.cny : l.purchase * rate;
-      month(l.dateSold.slice(0, 7)).gp += (l.gp + l.purchase) * rate - purchaseCny;
+      const gp = (l.gp + l.purchase) * rate - purchaseCny;
+      month(l.dateSold.slice(0, 7)).gp += gp;
+      sales[l.orderId].gp = r2(gp);
     }
     // what stayed in NZD from this sale: the money in, less the costs paid in NZD
     if (!l.returned) evs.push({ day: l.dateSold, order: 0, nzd: l.price + l.shipping - l.fee - l.air - l.courier, rate });
@@ -98,5 +103,5 @@ export function cnyView(lines: BookLine[], months: Month[], rows: SplitEntry[], 
     const gp = r2(m.gp), opex = r2(m.opex), fx = r2(m.fx);
     return { month: m.month, gp, opex, fx, net: r2(gp - opex + fx) };
   }).sort((a, b) => b.month.localeCompare(a.month));
-  return { months: list, exchanges: exchanges.reverse(), held, rateDay };
+  return { months: list, exchanges: exchanges.reverse(), held, rateDay, sales };
 }

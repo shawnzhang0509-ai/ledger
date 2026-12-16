@@ -51,7 +51,7 @@ function BooksContent() {
       <div className="max-w-7xl mx-auto p-4 lg:p-8 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">账本</h1>
+            <h1 className="text-2xl font-bold text-slate-900">流水账</h1>
             <p className="text-slate-500 text-sm mt-1">每单的钱花在哪 · 缺哪些成本 · 哪些数看着不对</p>
           </div>
           <div className="flex flex-wrap items-center gap-4 text-sm">
