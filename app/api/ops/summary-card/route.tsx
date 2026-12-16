@@ -235,8 +235,8 @@ export async function GET(request: NextRequest) {
     const lists = part === "cars"
       // one list, the orders as chips the reader taps (brain lists.views; owner 2026-12-16: 按关注 按销量排…我自己点)
       ? [(() => {
-          const note = cut(`毛利≈ 售价 − Trade Me 费 ${Math.round(feePct * 100)}% − 进货 − 空运 $65（1:12 $100）${live.length > 30 ? "；列前 30 台" : ""}`, 80);
-          const [first, ...rest] = sorts.map(([name, by]) => ({ name: cut(name, 12), note, rows: [...live].sort(by).slice(0, 30).map(carRow) }));
+          const note = cut(`毛利≈ 售价 − Trade Me 费 ${Math.round(feePct * 100)}% − 进货 − 空运 $65（1:12 $100）${live.length > 100 ? "；列前 100 台" : ""}`, 80);
+          const [first, ...rest] = sorts.map(([name, by]) => ({ name: cut(name, 12), note, rows: [...live].sort(by).slice(0, 100).map(carRow) }));   // every car (brain lists ≤ 100; owner 2026-12-17: 显示全部的车)
           return { label: cut(`在售 ${live.length} 台`, 30), ...first, views: rest };
         })()]
       : blocks.map((b) => ({
