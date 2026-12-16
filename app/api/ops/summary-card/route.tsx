@@ -25,7 +25,7 @@ type Snap = {
     slow: (CarRef & { title: string; days_on_trademe: number; views: number })[]; ending_7d_no_watchers: number;
     // from `trademe stats` (listings.json): live listings with the most watchers, and 7-day views/watchers per car family
     watch_top?: (CarRef & { title: string; price?: number | null; views: number; watchers: number; watch_rate_pct: number | null;
-      rank?: number | null; rank_q?: string | null; no_relist?: boolean })[];   // rank: its best Trade Me search position today, for the word rank_q
+      listing_id?: number; rank?: number | null; rank_q?: string | null; no_relist?: boolean })[];   // rank: its best Trade Me search position today, for the word rank_q
     families?: { label: string; listings: number; new_views: number; new_watchers: number; watch_rate_pct: number | null }[];
   };
 };
