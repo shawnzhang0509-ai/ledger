@@ -12,6 +12,8 @@ type Status = { product_id: string; state: string; listing_id: string | null; tm
 type TmRow = { listing_id: number; watchers: number };
 
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-NZ")}`;
+// 人民币本位 (owner 2026-12-16: 总览是不是也搞人民币): each sale at its own day's rate, profit as 报表 counts it (lib/fx.ts)
+const yuan = (n: number) => `${n < 0 ? "−" : ""}¥${Math.abs(Math.round(n)).toLocaleString("en-NZ")}`;
 const BAR = [
   { key: "purchase", label: "进货", color: "#94a3b8" },
   { key: "ship", label: "运费", color: "#60a5fa" },
@@ -50,8 +52,11 @@ function HomeContent() {
   const watchers = Object.fromEntries(tm.map((t) => [String(t.listing_id), t.watchers ?? 0]));
   const wall = [...listed].sort((a, b) => (watchers[b.listing_id ?? ""] ?? 0) - (watchers[a.listing_id ?? ""] ?? 0));
 
+  const cny = books?.cny ?? null;
+  const gpOf = (l: BookLine) => (cny ? cny.sales[l.orderId]?.gp ?? 0 : l.gp);
+  const cash = cny ? yuan : money;
   const perMonth: Record<string, number> = {};
-  for (const l of lines) perMonth[l.dateSold.slice(0, 7)] = (perMonth[l.dateSold.slice(0, 7)] ?? 0) + l.gp;
+  for (const l of lines) perMonth[l.dateSold.slice(0, 7)] = (perMonth[l.dateSold.slice(0, 7)] ?? 0) + gpOf(l);
   const months = Object.keys(perMonth).sort().slice(-5);
   const top = Math.max(1, ...months.map((k) => perMonth[k]));
 
@@ -61,8 +66,8 @@ function HomeContent() {
         <h1 className="text-2xl font-extrabold">Driftae · {Number(month.slice(5))}月</h1>
 
         <div className="grid grid-cols-3 gap-2">
-          <Kpi href="/books" n={books ? String(thisMonth.length) : "…"} label="卖了几台" />
-          <Kpi href="/books" n={books ? money(thisMonth.reduce((t, l) => t + l.gp, 0)) : "…"} label="赚了" green />
+          <Kpi href="/report" n={books ? String(thisMonth.length) : "…"} label="卖了几台" />
+          <Kpi href="/report" n={books ? cash(thisMonth.reduce((t, l) => t + gpOf(l), 0)) : "…"} label="赚了" green />
           <Kpi href="/ops" n={status.length ? String(listed.length) : "…"} label="在卖" />
         </div>
 
@@ -83,7 +88,7 @@ function HomeContent() {
             {BAR.map((b) => <span key={b.key} className="flex items-center gap-1"><i className="w-2.5 h-2.5 rounded-sm" style={{ background: b.color }} />{b.label}</span>)}
           </div>
           <div className="space-y-2">
-            {lines.slice(0, 4).map((l) => <Sold key={l.orderId} l={l} photo={photoFor(products, l.model)} />)}
+            {lines.slice(0, 4).map((l) => <Sold key={l.orderId} l={l} photo={photoFor(products, l.model)} sale={cny?.sales[l.orderId]} />)}
             {!books && <p className="text-slate-500">读取中…</p>}
           </div>
         </Section>
@@ -109,7 +114,7 @@ function HomeContent() {
             <div className="flex items-end gap-2 bg-white rounded-2xl p-3 h-40">
               {months.map((k) => (
                 <div key={k} className="flex-1 text-center">
-                  <div className="text-xs text-slate-500">{money(perMonth[k])}</div>
+                  <div className="text-xs text-slate-500">{cash(perMonth[k])}</div>
                   <div className="bg-emerald-500 rounded-t-md" style={{ height: `${Math.max(2, (perMonth[k] / top) * 90)}px` }} />
                   <div className="text-sm mt-1">{Number(k.slice(5))}月</div>
                 </div>
@@ -143,8 +148,12 @@ function Photo({ src, className }: { src?: string; className: string }) {
   return src ? <img src={src} alt="" loading="lazy" className={`object-cover bg-slate-200 ${className}`} /> : <div className={`bg-slate-200 ${className}`} />;
 }
 
-function Sold({ l, photo }: { l: BookLine; photo: string }) {
-  const parts = { purchase: l.purchase, ship: l.air + l.courier, fee: l.fee, gp: Math.max(l.gp, 0) };
+function Sold({ l, photo, sale }: { l: BookLine; photo: string; sale?: { rate: number; gp: number | null } }) {
+  // in yuan when the rate is known: the sale and its NZ$ costs at the day's rate, the purchase as the yuan really paid
+  const r = sale?.rate ?? 0, gp = sale ? sale.gp ?? 0 : l.gp, cash = sale ? yuan : money;
+  const parts = sale
+    ? { purchase: l.cny > 0 ? l.cny : l.purchase * r, ship: (l.air + l.courier) * r, fee: l.fee * r, gp: Math.max(gp, 0) }
+    : { purchase: l.purchase, ship: l.air + l.courier, fee: l.fee, gp: Math.max(l.gp, 0) };
   const total = Object.values(parts).reduce((t, v) => t + v, 0) || 1;
   return (
     <a href="/books" className="flex gap-2.5 bg-white rounded-2xl p-2">
@@ -152,8 +161,8 @@ function Sold({ l, photo }: { l: BookLine; photo: string }) {
       <div className="flex-1 min-w-0">
         <div className="font-semibold truncate">{l.model}</div>
         <div className="flex justify-between my-1">
-          <span>卖 {money(l.price)}</span>
-          <b className={l.complete ? "text-emerald-600" : "text-slate-400"}>{l.complete ? `赚 ${money(l.gp)}` : "缺数"}</b>
+          <span>卖 {cash(sale ? (l.price + l.shipping) * r : l.price)}</span>
+          <b className={l.complete ? (gp < 0 ? "text-red-600" : "text-emerald-600") : "text-slate-400"}>{l.complete ? `${gp < 0 ? "亏" : "赚"} ${cash(Math.abs(gp))}` : "缺数"}</b>
         </div>
         <div className="flex h-2.5 rounded-full overflow-hidden">
           {BAR.map((b) => <i key={b.key} style={{ width: `${(parts[b.key] / total) * 100}%`, background: b.color }} />)}
