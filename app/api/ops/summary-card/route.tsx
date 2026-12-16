@@ -25,7 +25,7 @@ type Snap = {
     slow: (CarRef & { title: string; days_on_trademe: number; views: number })[]; ending_7d_no_watchers: number;
     // from `trademe stats` (listings.json): live listings with the most watchers, and 7-day views/watchers per car family
     watch_top?: (CarRef & { title: string; price?: number | null; views: number; watchers: number; watch_rate_pct: number | null;
-      rank?: number | null; rank_q?: string | null })[];   // rank: its best Trade Me search position today, for the word rank_q
+      listing_id?: number; rank?: number | null; rank_q?: string | null; no_relist?: boolean })[];   // rank: its best Trade Me search position today, for the word rank_q
     families?: { label: string; listings: number; new_views: number; new_watchers: number; watch_rate_pct: number | null }[];
   };
 };
@@ -204,16 +204,22 @@ export async function GET(request: NextRequest) {
     // 在售 in brain (owner 2026-12-16: 图片这个也没有啊…预估毛利…可以按照不同的排名 收藏 和历史销量): every live car on its
     // own row with its photo and 预估毛利, three ways round — most watched, best search position, most sold before; the
     // cars still without 进货价 behind 「还缺」, each opening 商品与价格 at that car (a range can go in there)
-    type BrainRow = { label: string; value?: string; sub?: string; image?: string; link?: string; flag?: boolean };
+    type Act = { ref: string; buttons: { key: string; label: string; confirm?: string }[] };
+    type BrainRow = { label: string; value?: string; sub?: string; image?: string; link?: string; flag?: boolean; act?: Act };
     const cut = (t: string | null | undefined, n: number) => (t ?? "").slice(0, n);
     const brainRow = (label: string, value?: string | null, image?: string | null, sub?: string | null, link?: string, flag?: boolean): BrainRow => ({
       label: cut(label, 60) || "—", ...(value ? { value: cut(value, 20) } : {}), ...(sub ? { sub: cut(sub, 60) } : {}),
       ...(image && image.startsWith("https://") && image.length <= 300 ? { image } : {}), ...(link ? { link } : {}), ...(flag ? { flag } : {}) });
     const live = (tm?.watch_top ?? []).map((b) => ({ b, est: estimate(b.product, b.price, b.title), sold: (b.product ? priceOf.get(b.product)?.sold : null) ?? 0 }));
-    const carRow = ({ b, est, sold }: (typeof live)[number]) => brainRow(carName(b),
+    // a tap on a car: 到期不再上 / 恢复, or 现在下架 (an approval, Trade Me's fee) — brain rows' act; dt does it (owner
+    // 2026-12-17: 是不是在这里可以点击下次下架，这个车以后就不再上了)
+    const carAct = (b: (typeof live)[number]["b"]): Act | undefined => b.listing_id ? { ref: String(b.listing_id), buttons: [
+      b.no_relist ? { key: "relist_ok", label: "↩️ 恢复自动上" } : { key: "no_relist", label: "🚫 到期不再上" },
+      { key: "withdraw", label: "⬇️ 现在下架", confirm: "现在从 Trade Me 撤下（可能有下架费），会发审批卡，确定？" }] } : undefined;
+    const carRow = ({ b, est, sold }: (typeof live)[number]) => ({ ...brainRow(carName(b),
       `♥${b.watchers} · ${est == null ? "成本缺" : `毛利≈${money0(est)}`}`, b.photo,
-      [b.rank ? `排名 #${b.rank}` : "搜不到", sold ? `卖过 ${sold} 台` : null, `浏览 ${b.views}`, b.price != null ? `售价 ${money0(b.price)}` : null]
-        .filter(Boolean).join(" · "), undefined, est != null && est < 30);
+      [b.no_relist ? "🚫 到期不再上" : null, b.rank ? `排名 #${b.rank}` : "搜不到", sold ? `卖过 ${sold} 台` : null, `浏览 ${b.views}`, b.price != null ? `售价 ${money0(b.price)}` : null]
+        .filter(Boolean).join(" · "), undefined, est != null && est < 30), ...(carAct(b) ? { act: carAct(b) } : {}) });
     const sorts: [string, (a: (typeof live)[number], b: (typeof live)[number]) => number][] = [
       ["按关注", (x, y) => y.b.watchers - x.b.watchers || y.b.views - x.b.views],
       ["按搜索排名", (x, y) => (x.b.rank ?? 9999) - (y.b.rank ?? 9999) || y.b.watchers - x.b.watchers],
