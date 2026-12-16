@@ -169,6 +169,14 @@ export async function GET(request: NextRequest) {
   // ?format=brain (owner 2026-12-12: 图片卡更不上了，都要改成交互式样的程序): the same blocks as brain's report card, each a
   // list in the card (photo, name, number), the numbers on top; `dt ops card` leaves it beside the pictures
   if (request.nextUrl.searchParams.get("format") === "brain") {
+    // brain shows each car on its own row (owner 2026-12-16: 图片这个也没有啊…再售是不是可以按照收藏排序): 在架 most
+    // watched first with ♥ as the number; each car still without 进货价 with its photo, a tap opens it on 商品与价格 to fill
+    type BrainLine = [string, string?, (string | null)?, string?, string?];
+    const brainRows = new Map<Block, BrainLine[]>();
+    if (tm) brainRows.set(watchB, (tm.watch_top ?? []).slice(0, 30).map((b) =>
+      [carName(b), `♥ ${b.watchers} 人关注`, b.photo, `浏览 ${b.views} · ${costLine(b.product, b.price)}`] as BrainLine));
+    brainRows.set(costB, noCost.slice(0, 30).map((p) => [p.name, "填进货价", p.image,
+      "点开去商品与价格，可以填一个区间", `${request.nextUrl.origin}/catalog?missing=1&q=${encodeURIComponent(p.name)}`] as BrainLine));
     const cut = (t: string | null | undefined, n: number) => (t ?? "").slice(0, n);
     const kpis = blocks.flatMap((b) => b.kpis).flatMap(([label, v]) => {
       const m = v.match(/^\$?(−|-)?([\d,.]+)\s*(.*)$/);
@@ -180,11 +188,12 @@ export async function GET(request: NextRequest) {
       lists: blocks.map((b) => ({
         label: cut(b.title, 30),
         ...(b.note || (!b.lines.length && b.empty) ? { note: cut(b.lines.length ? b.note : b.empty, 80) } : {}),
-        rows: b.lines.slice(0, 30).map(([l, r, ph, sub]) => ({
+        rows: (brainRows.get(b) ?? b.lines.slice(0, 30)).map(([l, r, ph, sub, link]) => ({
           label: cut(l, 60) || "—",
           ...(r ? { value: cut(r, 20) } : {}),
           ...(sub ? { sub: cut(sub, 60) } : {}),
           ...(ph && ph.startsWith("https://") && ph.length <= 300 ? { image: ph } : {}),
+          ...(link ? { link } : {}),
         })),
       })),
       link: `${request.nextUrl.origin}/${part === "cars" ? "ops" : "books"}`,

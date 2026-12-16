@@ -65,7 +65,9 @@ function Catalog() {
   };
   useEffect(() => {
     load();
-    if (new URLSearchParams(window.location.search).get("missing")) setMissing(true);
+    const url = new URLSearchParams(window.location.search);
+    if (url.get("missing")) setMissing(true);
+    if (url.get("q")) setQ(url.get("q")!);   // a car from brain's 在售 card (owner 2026-12-16: 直接可以…输入成本区间)
   }, []);
 
   const rows = useMemo(() => {
