@@ -3,7 +3,6 @@ import { ImageResponse } from "next/og";
 import { getKvClient } from "@/lib/kv";
 import { loadBooks, loadStockReport } from "@/lib/books-server";
 import { loadMarketReport } from "@/lib/market-server";
-import { FREIGHT_EST_NZD } from "@/lib/market";
 import { isAuthenticated, pushTokenMatches } from "@/lib/session";
 
 // 总览 (owner 2026-11-07: 一个图解决一个问题，总览就是整体的利润情况): ?part=business is one thing, the profit of all time from
@@ -25,7 +24,8 @@ type Snap = {
     new: (CarRef & { title: string; days_live: number; views: number; watchers: number })[];
     slow: (CarRef & { title: string; days_on_trademe: number; views: number })[]; ending_7d_no_watchers: number;
     // from `trademe stats` (listings.json): live listings with the most watchers, and 7-day views/watchers per car family
-    watch_top?: (CarRef & { title: string; price?: number | null; views: number; watchers: number; watch_rate_pct: number | null })[];
+    watch_top?: (CarRef & { title: string; price?: number | null; views: number; watchers: number; watch_rate_pct: number | null;
+      rank?: number | null; rank_q?: string | null })[];   // rank: its best Trade Me search position today, for the word rank_q
     families?: { label: string; listings: number; new_views: number; new_watchers: number; watch_rate_pct: number | null }[];
   };
 };
@@ -95,13 +95,26 @@ export async function GET(request: NextRequest) {
   // report's estimate (after its freight guess). Neither, or the listing isn't one of our catalogue products: 成本缺.
   const priceOf = new Map((market?.products ?? []).map((p) => [p.product, p] as const));
   const money0 = (n: number) => `$${Math.round(n)}`;
-  // 售价 = what the listing really asks (the report's our_price misses relisted cars); margin = that − cost − the report's freight guess
-  const costLine = (product?: string | null, listed?: number | null) => {
+  // 预估毛利 (owner 2026-12-16: 每个有个预估空运门到门按65来算？有一个比较大的…按100算): what the listing asks, less Trade Me's
+  // fees at the share they took of the sales so far, the goods cost (a range at its high end), and air freight door to door:
+  // $65 a car, $100 for a 1:12 (the big ones). The shipping the buyer pays isn't counted, so it errs low.
+  const doneSales = books.lines.filter((l) => l.complete && !l.returned);
+  const takenIn = doneSales.reduce((t, l) => t + l.price + l.shipping, 0);
+  const feePct = takenIn ? doneSales.reduce((t, l) => t + l.fee, 0) / takenIn : 0.12;
+  const freightFor = (title?: string | null) => (/\b1[:/]12\b/.test(title ?? "") ? 100 : 65);
+  const estimate = (product?: string | null, listed?: number | null, title?: string | null) => {
+    const p = product ? priceOf.get(product) : undefined;
+    const price = listed ?? p?.our_price ?? null;
+    return price == null || !p || p.goods_cost_nzd == null ? null : price * (1 - feePct) - p.goods_cost_nzd - freightFor(title ?? p.name);
+  };
+  // 售价 = what the listing really asks (the report's our_price misses relisted cars)
+  const costLine = (product?: string | null, listed?: number | null, title?: string | null) => {
     const p = product ? priceOf.get(product) : undefined;
     const price = listed ?? p?.our_price ?? null;
     const sale = price != null ? `售价 ${money0(price)}` : null;
     if (!p || p.goods_cost_nzd == null) return ["成本缺", sale].filter(Boolean).join(" · ");
-    return [`进货 ${money0(p.goods_cost_nzd)}`, sale, price != null ? `毛利 ${money0(price - p.goods_cost_nzd - FREIGHT_EST_NZD)}` : null].filter(Boolean).join(" · ");
+    const est = estimate(product, listed, title);
+    return [`进货 ${money0(p.goods_cost_nzd)}`, sale, est != null ? `预估毛利 ${money0(est)}` : null].filter(Boolean).join(" · ");
   };
   const s = (snap ?? {}) as Snap;
   const now = new Date();
@@ -146,7 +159,7 @@ export async function GET(request: NextRequest) {
   // every live listing (owner 2026-11-03 "trademe 的 33 个没有啊"), most watched first; the snapshot carries all of them
   const watchB: Block = { title: `在架的每一台（${tm?.watch_top?.length ?? 0} 件，按关注排）`, kpis: [],
     lines: tm ? (tm.watch_top ?? []).map((b) => [carName(b), `浏览 ${b.views} · 关注 ${b.watchers} · 收藏率 ${pctText(b.watch_rate_pct)}`, b.photo,
-      costLine(b.product, b.price)] as Line) : [],
+      costLine(b.product, b.price, b.title)] as Line) : [],
     empty: "关注量数据还没推过来" };
   // 进货价还缺哪些 (owner 2026-11-05 "你记着总览车图都标里面"): every catalogue car without an entered 进货价, so the
   // gap shrinks on the picture as the team fills it (bot: 「<车> 进货价 ¥N」, or the 商品与价格 page)
@@ -169,33 +182,44 @@ export async function GET(request: NextRequest) {
   // ?format=brain (owner 2026-12-12: 图片卡更不上了，都要改成交互式样的程序): the same blocks as brain's report card, each a
   // list in the card (photo, name, number), the numbers on top; `dt ops card` leaves it beside the pictures
   if (request.nextUrl.searchParams.get("format") === "brain") {
-    // brain shows each car on its own row (owner 2026-12-16: 图片这个也没有啊…再售是不是可以按照收藏排序): 在架 most
-    // watched first with ♥ as the number; each car still without 进货价 with its photo, a tap opens it on 商品与价格 to fill
-    type BrainLine = [string, string?, (string | null)?, string?, string?];
-    const brainRows = new Map<Block, BrainLine[]>();
-    if (tm) brainRows.set(watchB, (tm.watch_top ?? []).slice(0, 30).map((b) =>
-      [carName(b), `♥ ${b.watchers} 人关注`, b.photo, `浏览 ${b.views} · ${costLine(b.product, b.price)}`] as BrainLine));
-    brainRows.set(costB, noCost.slice(0, 30).map((p) => [p.name, "填进货价", p.image,
-      "点开去商品与价格，可以填一个区间", `${request.nextUrl.origin}/catalog?missing=1&q=${encodeURIComponent(p.name)}`] as BrainLine));
+    // 在售 in brain (owner 2026-12-16: 图片这个也没有啊…预估毛利…可以按照不同的排名 收藏 和历史销量): every live car on its
+    // own row with its photo and 预估毛利, three ways round — most watched, best search position, most sold before; the
+    // cars still without 进货价 behind 「还缺」, each opening 商品与价格 at that car (a range can go in there)
+    type BrainRow = { label: string; value?: string; sub?: string; image?: string; link?: string; flag?: boolean };
     const cut = (t: string | null | undefined, n: number) => (t ?? "").slice(0, n);
+    const brainRow = (label: string, value?: string | null, image?: string | null, sub?: string | null, link?: string, flag?: boolean): BrainRow => ({
+      label: cut(label, 60) || "—", ...(value ? { value: cut(value, 20) } : {}), ...(sub ? { sub: cut(sub, 60) } : {}),
+      ...(image && image.startsWith("https://") && image.length <= 300 ? { image } : {}), ...(link ? { link } : {}), ...(flag ? { flag } : {}) });
+    const live = (tm?.watch_top ?? []).map((b) => ({ b, est: estimate(b.product, b.price, b.title), sold: (b.product ? priceOf.get(b.product)?.sold : null) ?? 0 }));
+    const carRow = ({ b, est, sold }: (typeof live)[number]) => brainRow(carName(b),
+      `♥${b.watchers} · ${est == null ? "成本缺" : `毛利≈${money0(est)}`}`, b.photo,
+      [b.rank ? `排名 #${b.rank}` : "搜不到", sold ? `卖过 ${sold} 台` : null, `浏览 ${b.views}`, b.price != null ? `售价 ${money0(b.price)}` : null]
+        .filter(Boolean).join(" · "), undefined, est != null && est < 30);
+    const sorts: [string, (a: (typeof live)[number], b: (typeof live)[number]) => number][] = [
+      ["按关注", (x, y) => y.b.watchers - x.b.watchers || y.b.views - x.b.views],
+      ["按搜索排名", (x, y) => (x.b.rank ?? 9999) - (y.b.rank ?? 9999) || y.b.watchers - x.b.watchers],
+      ["按历史销量", (x, y) => y.sold - x.sold || y.b.watchers - x.b.watchers],
+    ];
+    const missingRows = noCost.slice(0, 30).map((p) => brainRow(p.name, "填进货价", p.image, "点开去商品与价格，可以填一个区间",
+      `${request.nextUrl.origin}/catalog?missing=1&q=${encodeURIComponent(p.name)}`, true));
     const kpis = blocks.flatMap((b) => b.kpis).flatMap(([label, v]) => {
       const m = v.match(/^\$?(−|-)?([\d,.]+)\s*(.*)$/);
-      return m ? [{ label: cut(label, 30), value: Number(m[2].replace(/,/g, "")) * (m[1] ? -1 : 1), unit: cut(m[3] || (v.startsWith("$") ? "$" : ""), 10) || undefined, good: "none" }] : [];
+      return m ? [{ label: cut(label, 30), value: Number(m[2].replace(/,/g, "")) * (m[1] ? -1 : 1), unit: cut(m[3] || (v.startsWith("$") ? "$" : ""), 10) || undefined, good: "none",
+        ...(part === "cars" && label === "还缺" ? { detail: { rows: missingRows.length ? missingRows : [brainRow("全部都有进货价了")], note: "点一台去填，可以填区间" } } : {}) }] : [];
     }).slice(0, 8);
+    const lists = part === "cars"
+      ? sorts.map(([name, by]) => ({ label: cut(`${name}（${live.length} 台）`, 30),
+          note: cut(`毛利≈ 售价 − Trade Me 费 ${Math.round(feePct * 100)}% − 进货 − 空运 $65（1:12 $100）${live.length > 30 ? "；列前 30 台" : ""}`, 80),
+          rows: [...live].sort(by).slice(0, 30).map(carRow) }))
+      : blocks.map((b) => ({
+          label: cut(b.title, 30),
+          ...(b.note || (!b.lines.length && b.empty) ? { note: cut(b.lines.length ? b.note : b.empty, 80) } : {}),
+          rows: b.lines.slice(0, 30).map(([l, r, ph, sub]) => brainRow(l, r, ph, sub)),
+        }));
     return NextResponse.json({
       title, text: verdict,
       metrics: kpis,
-      lists: blocks.map((b) => ({
-        label: cut(b.title, 30),
-        ...(b.note || (!b.lines.length && b.empty) ? { note: cut(b.lines.length ? b.note : b.empty, 80) } : {}),
-        rows: (brainRows.get(b) ?? b.lines.slice(0, 30)).map(([l, r, ph, sub, link]) => ({
-          label: cut(l, 60) || "—",
-          ...(r ? { value: cut(r, 20) } : {}),
-          ...(sub ? { sub: cut(sub, 60) } : {}),
-          ...(ph && ph.startsWith("https://") && ph.length <= 300 ? { image: ph } : {}),
-          ...(link ? { link } : {}),
-        })),
-      })),
+      lists,
       link: `${request.nextUrl.origin}/${part === "cars" ? "ops" : "books"}`,
     });
   }
