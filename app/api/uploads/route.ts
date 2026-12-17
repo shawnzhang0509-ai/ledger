@@ -54,7 +54,8 @@ export async function POST(request: NextRequest) {
   // bot sends this link (page /v/<id>) instead. Server only; not a photo, so no row in the photo list.
   if (body.action === "presign-video" && server) {
     const id = randomUUID();
-    return NextResponse.json({ id, uploadUrl: presignedPut(`previews/${id}.mp4`), path: `/v/${id}` });
+    // url: the file itself, for brain's 所见即所得 card to play it in place (owner 12-18)
+    return NextResponse.json({ id, uploadUrl: presignedPut(`previews/${id}.mp4`), path: `/v/${id}`, url: publicUrl(`previews/${id}.mp4`) });
   }
 
   if (body.action === "complete") {
