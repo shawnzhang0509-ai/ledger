@@ -46,7 +46,7 @@ export async function PATCH(request: NextRequest) {
   const at = stock.findIndex((s) => s.id === body?.id);
   if (at < 0) return NextResponse.json({ error: "没有这台车" }, { status: 404 });
   const next = { ...stock[at], ...pick(body), updatedAt: new Date().toISOString() };
-  if (next.status === "Sold" && !next.soldAt) next.soldAt = new Date().toISOString().slice(0, 10);
+  if ((next.status === "Sold" || next.status === "WrittenOff") && !next.soldAt) next.soldAt = new Date().toISOString().slice(0, 10);
   stock[at] = normalizeStock(next);
   const saved = (await withRates(stock)).items;
   await getKvClient().set(STOCK_KEY, saved);

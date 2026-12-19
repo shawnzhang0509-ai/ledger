@@ -5,9 +5,11 @@ import { calculatePurchaseCostNzd } from "@/lib/data";
 // The /stock page, the WeChat card (/api/stock/card) and the bots (`dt stock …`) all read stockReport().
 
 export const STOCK_KEY = "diecast:stock";
-export const STOCK_STATUS = ["InStock", "Listed", "InTransit", "Sold"] as const;
+export const STOCK_STATUS = ["InStock", "Listed", "InTransit", "Sold", "WrittenOff"] as const;
 export type StockStatus = (typeof STOCK_STATUS)[number];
-export const STOCK_LABELS: Record<StockStatus, string> = { InStock: "在库", Listed: "已上架", InTransit: "在途", Sold: "已售" };
+export const STOCK_LABELS: Record<StockStatus, string> = { InStock: "在库", Listed: "已上架", InTransit: "在途", Sold: "已售", WrittenOff: "已减记" };
+/** Still ours: not sold and not written off (given away, scrapped). A write-off's cost is a loss in the 利润表, in the month of soldAt. */
+export const isUnsold = (i: { status: StockStatus }) => i.status !== "Sold" && i.status !== "WrittenOff";
 export const LOCATIONS = ["NZ", "China", "In transit"] as const;
 const OLD_DAYS = 90;
 
@@ -89,7 +91,7 @@ export const nzDate = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Pa
 export function stockReport(raw: Partial<StockItem>[], now = new Date()): StockReport {
   const today = nzDate(now);
   const items = raw.map(normalizeStock);
-  const unsold = items.filter((i) => i.status !== "Sold");
+  const unsold = items.filter(isUnsold);
   const refs = new Map<string, number>();
   for (const i of unsold) if (i.ref) refs.set(i.ref, (refs.get(i.ref) || 0) + 1);
 
@@ -101,10 +103,10 @@ export function stockReport(raw: Partial<StockItem>[], now = new Date()): StockR
     const flags: string[] = [];
     if (!i.landedCost) flags.push("落地成本是 0");
     if (i.status === "Sold" && !i.orderId) flags.push("已售但没挂销售单");
-    if (i.status !== "Sold" && i.ref && (refs.get(i.ref) || 0) > 1) flags.push(`货号 ${i.ref} 在库登记了 ${refs.get(i.ref)} 次：是重复登记还是真有几台？`);
-    if (i.status !== "Sold" && days != null && days > OLD_DAYS) flags.push(`在库 ${days} 天，超过 ${OLD_DAYS} 天`);
+    if (isUnsold(i) && i.ref && (refs.get(i.ref) || 0) > 1) flags.push(`货号 ${i.ref} 在库登记了 ${refs.get(i.ref)} 次：是重复登记还是真有几台？`);
+    if (isUnsold(i) && days != null && days > OLD_DAYS) flags.push(`在库 ${days} 天，超过 ${OLD_DAYS} 天`);
     return { ...i, missing, flags, days };
-  }).sort((a, b) => Number(a.status === "Sold") - Number(b.status === "Sold") || (b.acquiredAt || b.createdAt).localeCompare(a.acquiredAt || a.createdAt));
+  }).sort((a, b) => Number(!isUnsold(a)) - Number(!isUnsold(b)) || (b.acquiredAt || b.createdAt).localeCompare(a.acquiredAt || a.createdAt));
 
   const byStatus = Object.fromEntries(STOCK_STATUS.map((s) => {
     const of = items.filter((i) => i.status === s);

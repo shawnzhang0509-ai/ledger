@@ -1,7 +1,7 @@
 import type { BookLine, BooksReport } from "@/lib/books";
 import { cnyView, type Rates } from "@/lib/fx";
 import { OPEX_CATEGORIES, SALES_ACCOUNT, STOCK_BUY, SUPPLIER, type SplitEntry, type SplitReport } from "@/lib/split";
-import type { StockItem } from "@/lib/stock";
+import { isUnsold, type StockItem } from "@/lib/stock";
 
 // 报表 (owner 2026-12-07: 要出整体的按照人民币为计价基础的利润表和资产负债表). Dropshipping: a car is bought in yuan only
 // after it sold, so there is no stock on the balance sheet; what the business has is money — NZD from Trade Me in
@@ -46,6 +46,8 @@ export function statements(books: BooksReport, rows: SplitEntry[], split: SplitR
   for (let d = new Date(`${first}T00:00:00Z`); d.toISOString().slice(0, 10) <= today; d.setUTCDate(d.getUTCDate() + 1))
     if (d.getUTCDay() === 1 || d.getUTCDay() === 4) revals.push(d.toISOString().slice(0, 10));
   const rateDay = revals[revals.length - 1] ?? today, rate = rateOn(rateDay);
+  const carRate = (i: StockItem) => (i.exchangeRate > 0 ? i.exchangeRate : rate);
+  const carCny = (i: StockItem) => (i.purchaseCostCny > 0 ? i.purchaseCostCny + (i.airFreight + i.courierCost) * carRate(i) : i.landedCost * carRate(i));
 
   // 利润表: each sale at its own day's rate, the purchase as the yuan paid
   const months = new Map<string, IncomeMonth>();
@@ -65,6 +67,13 @@ export function statements(books: BooksReport, rows: SplitEntry[], split: SplitR
     const m = at(e.day.slice(0, 7)), v = e.cny ?? e.nzd * rateOn(e.day);
     m.opex += v;
     m.opexBy[e.category!] = (m.opexBy[e.category!] ?? 0) + v;
+  }
+  // 存货减记 (a car given away or scrapped): its cost is a loss in the month it left, shown under 运营费用 so every view carries it
+  for (const i of stock) {
+    if (i.status !== "WrittenOff") continue;
+    const m = at((i.soldAt || i.updatedAt || today).slice(0, 7)), v = carCny(i);
+    m.opex += v;
+    m.opexBy["存货减记"] = (m.opexBy["存货减记"] ?? 0) + v;
   }
   for (const v of view.months) if (v.fx) at(v.month).fx += v.fx;
   const total = blank("累计");
@@ -118,16 +127,14 @@ export function statements(books: BooksReport, rows: SplitEntry[], split: SplitR
   };
   const now = cashAt(null);
   const { people, holding, capital, capitalCny } = now, nzdCash = now.nzd, cashBook = now.book;
-  const unsold = stock.filter((i) => i.status !== "Sold");
-  const carRate = (i: StockItem) => (i.exchangeRate > 0 ? i.exchangeRate : rate);
-  const stockCars = unsold.reduce((t, i) => t + (i.purchaseCostCny > 0
-    ? i.purchaseCostCny + (i.airFreight + i.courierCost) * carRate(i) : i.landedCost * carRate(i)), 0);
+  const unsold = stock.filter(isUnsold);
+  const stockCars = unsold.reduce((t, i) => t + carCny(i), 0);
   // 资产负债表 (owner 12-13: 5000本质是个现金资产和现金负债，囤货囤了多少，再转成存货资产…股东欠款不同的不就行了):
   // money paid Stella for cars is 预付 until she has bought that much; what she bought is 存货 until sold, then cost
   const paidSupplier = live.filter((e) => (e.kind === "advance" && ["进货", STOCK_BUY].includes(e.category ?? ""))
     || (e.kind === "transfer" && e.to === SUPPLIER)).reduce((t, e) => t + hist(e), 0);
   const carsBought = books.lines.reduce((t, l) => t + (l.cny > 0 ? l.cny : l.purchase * lineRate(l)), 0)
-    + unsold.reduce((t, i) => t + (i.purchaseCostCny > 0 ? i.purchaseCostCny : (i.landedCost - i.airFreight - i.courierCost) * carRate(i)), 0);
+    + stock.filter((i) => i.status !== "Sold").reduce((t, i) => t + (i.purchaseCostCny > 0 ? i.purchaseCostCny : (i.landedCost - i.airFreight - i.courierCost) * carRate(i)), 0);
   const supplier = r2(paidSupplier - carsBought), supplierName = names.get(SUPPLIER) ?? SUPPLIER;
   // 运费 / 快递 in the books nobody has written down as paid
   const freightNamed = live.filter((e) => e.kind === "advance" && ["运费", "快递"].includes(e.category ?? "")).reduce((t, e) => t + e.nzd, 0);

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AuthGate } from "@/components/auth-gate";
-import { LOCATIONS, STOCK_LABELS, STOCK_STATUS, StockLine, StockReport, StockStatus } from "@/lib/stock";
+import { LOCATIONS, STOCK_LABELS, STOCK_STATUS, isUnsold, StockLine, StockReport, StockStatus } from "@/lib/stock";
 import { calculatePurchaseCostNzd } from "@/lib/data";
 import { Edit2, Plus, RefreshCw, Trash2, X } from "lucide-react";
 
@@ -50,7 +50,7 @@ function StockContent() {
   if (error) return <div className="p-8 text-red-700">{error}</div>;
   if (!s) return <div className="p-8 text-slate-500">加载中…</div>;
   const t = s.totals;
-  const shown = s.items.filter((i) => filter === "all" || (filter === "unsold" ? i.status !== "Sold" : i.status === filter));
+  const shown = s.items.filter((i) => filter === "all" || (filter === "unsold" ? isUnsold(i) : i.status === filter));
 
   return (
     <div className="min-h-screen bg-slate-50">

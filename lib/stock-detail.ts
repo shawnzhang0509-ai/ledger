@@ -1,4 +1,4 @@
-import { STOCK_LABELS, type StockLine, type StockReport } from "@/lib/stock";
+import { STOCK_LABELS, isUnsold, type StockLine, type StockReport } from "@/lib/stock";
 
 // 库存 as a brain report card (owner 2026-12-12: 图片卡更不上了，都要改成交互式样的程序): the same numbers as the /stock
 // picture (`dt stock card`), the cars as lists in the card, each opening its row on /stock. Fits brain's limits: ≤ 8
@@ -19,7 +19,7 @@ export function stockCard(s: StockReport, origin: string) {
     if (i.flags.length || i.missing.length) r.flag = true;
     return r;
   };
-  const unsold = s.items.filter((i) => i.status !== "Sold");
+  const unsold = s.items.filter(isUnsold);
   const here = unsold.filter((i) => i.status !== "InTransit"), coming = unsold.filter((i) => i.status === "InTransit");
   const flagged = s.flags.slice(0, 30).map((f): Row => ({ label: cut(f.model, 60) || "—", sub: cut(f.flag, 60), flag: true,
     link: `${origin}/stock#${encodeURIComponent(f.id)}` }));
