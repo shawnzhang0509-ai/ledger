@@ -52,12 +52,13 @@ export function statementsCard(st: Statements, lines: BookLine[], entries: Split
     .map((e) => row(e.what || e.category!, `−${e.cny != null ? `¥${Math.round(e.cny).toLocaleString("en-US")}` : `$${e.nzd.toFixed(2)}`}`,
       `${e.day.slice(5)} · ${e.category} · ${PEOPLE[e.who as Person] ?? e.who}付`));
   const net = months.slice(0, 30).map((m) => row(month(m.month), yuan(m.net),
-    `毛利 ${yuan(m.gp)} − 运营 ${yuan(m.opex)}${m.fx + m.fxHeld ? ` + 汇兑 ${yuan(m.fx + m.fxHeld)}` : ""}${m.open ? ` · ${m.open} 单没算清` : ""}`, m.net < 0));
+    `毛利 ${yuan(m.gp)} − 运营 ${yuan(m.opex)}${m.writeoff ? ` − 减记 ${yuan(m.writeoff)}` : ""}${m.fx + m.fxHeld ? ` + 汇兑 ${yuan(m.fx + m.fxHeld)}` : ""}${m.open ? ` · ${m.open} 单没算清` : ""}`, m.net < 0));
   const now = months[0];
   const thisMonth = now ? [
     ...([["收入", now.revenue], ["进货", -now.purchase], ["空运", -now.air], ["快递", -now.courier], ["Trade Me", -now.fee], ["毛利", now.gp]] as const)
       .map(([k, v]) => row(k, yuan(v))),
     ...Object.entries(now.opexBy).map(([k, v]) => row(`运营费用 · ${k}`, yuan(-v))),
+    ...(now.writeoff ? [row("存货减记（送人 / 报废）", yuan(-now.writeoff))] : []),
     ...(now.fx ? [row("已实现汇兑损益", yuan(now.fx), "换汇：实际到账 − 记账")] : []),
     ...(now.fxHeld ? [row("未实现汇兑损益", yuan(now.fxHeld), `NZ$${st.held.nzd.toFixed(2)} 按 ${st.rateDay.slice(5)} spot ${st.rate} 重估`)] : []),
   ] : [];
@@ -70,7 +71,7 @@ export function statementsCard(st: Statements, lines: BookLine[], entries: Split
     metric("收入", t.revenue, revenue, `算清的 ${t.sales} 单，卖车那天的汇率；没算清的 ${t.open} 单不在内`),
     metric("毛利", t.gp, gp, "收入 − 进货 − 空运 − 快递 − Trade Me 费，每单"),
     metric("运营费用", t.opex, bills, "AI、服务器、软件、广告、其他：分账里记的每张账单", "none"),
-    metric("累计净利润", t.net, net, "每个月：毛利 − 运营费用 + 已实现 + 未实现汇兑损益（每周一、四重估）"),
+    metric("累计净利润", t.net, net, "每个月：毛利 − 运营费用 − 存货减记 + 已实现 + 未实现汇兑损益（每周一、四重估）"),
     ...(now ? [metric(`本月净利润（${month(now.month)}）`, now.net, thisMonth,
       `${now.sales} 单算清${now.open ? `，${now.open} 单没算清不在内` : ""}`)] : []),
     metric("资产", b.assetsTotal, side(b.assets), "纽币按今天汇率，其他按发生那天", "none"),
@@ -83,6 +84,10 @@ export function statementsCard(st: Statements, lines: BookLine[], entries: Split
     row(l.model || l.orderId, yuan(-f(l) * rateOf(l)), `${l.dateSold.slice(5, 10)} · ${label} $${f(l).toFixed(2)} × ${rateOf(l)}`, false, photo(l.model)));
   const fxRows = st.fxCars.rows.filter((x) => x.realized || x.unrealized).slice(0, 30).map((x) => row(x.label, yuan(x.realized + x.unrealized),
     `${x.day.slice(5)} 卖 · 记账 ${x.rate}${x.held ? ` · 手上 $${x.held.toFixed(2)} 未实现 ${yuan(x.unrealized)}` : " · 已实现"}`, x.realized + x.unrealized < 0));
+  // 存货减记: each car given away or scrapped (owner 12-19: 报表里面也要单独体现这个)
+  const woRows = (key: string | null) => st.writeoffs.filter((w) => !key || w.day.startsWith(key)).map((w) =>
+    row(`📉 ${w.label}`, yuan(-w.cny), `${w.day.slice(5)} 减记${w.why ? ` · ${w.why}` : ""} · 到岸成本 NZ$${w.nzd.toFixed(2)}`, true, photo(w.label)));
+  const wo = t.writeoff !== 0;   // the bar shows only once something was written off
   const step = (rows: DetailRow[], note: string) => ({ rows: rows.length ? rows.slice(0, 30) : [row("没有")], note: cut(note, 80) });
   const monthRows = (m: (typeof months)[number]) => {
     const inMonth = (d: string) => d.slice(0, 7) === m.month;
@@ -94,6 +99,7 @@ export function statementsCard(st: Statements, lines: BookLine[], entries: Split
         .map((e) => row(`🧾 ${e.what || e.category}`, `−${e.cny != null ? `¥${Math.round(e.cny).toLocaleString("en-US")}` : `$${e.nzd.toFixed(2)}`}`,
           `${e.day.slice(5)} · ${e.category} · ${PEOPLE[e.who as Person] ?? e.who}付`)),
       ...(m.opex ? [row("运营费用合计", yuan(-m.opex))] : []),
+      ...woRows(m.month),
       ...(m.fx ? [row("已实现汇兑损益", yuan(m.fx))] : []),
       ...(m.fxHeld ? [row("未实现汇兑损益", yuan(m.fxHeld), "每周一、四按 spot 重估")] : []),
       row("净利润", yuan(m.net), m.open ? `${m.open} 单没算清，不在内` : undefined, m.net < 0),
@@ -103,7 +109,7 @@ export function statementsCard(st: Statements, lines: BookLine[], entries: Split
   };
   // one period's waterfall: 累计, or a month (owner 12-07: 每个月为啥不能有原生的利润瀑布图呢)
   const POINTS = (m: (typeof months)[number]) =>
-    [m.revenue, -m.purchase, -m.air, -m.courier, -m.fee, m.gp, -m.opex, m.fx + m.fxHeld, m.net].map((v) => Math.round(v * 100) / 100);
+    [m.revenue, -m.purchase, -m.air, -m.courier, -m.fee, m.gp, -m.opex, ...(wo ? [-m.writeoff] : []), m.fx + m.fxHeld, m.net].map((v) => Math.round(v * 100) / 100);
   const inMonth = (key: string | null) => (d: string) => !key || d.slice(0, 7) === key;
   const stepsFor = (key: string | null, m: (typeof months)[number]): CardDetail[] => {
     const isIn = inMonth(key), sold = sales.filter((l) => isIn(l.dateSold));
@@ -119,6 +125,7 @@ export function statementsCard(st: Statements, lines: BookLine[], entries: Split
       step(cost("Trade Me", (l) => l.fee, sold), `${when}：每一单的 Trade Me 费`),
       step(pick(gp, sold), `${when}：每一单的毛利`),
       step(billRows(key), `${when}：分账里记的每张账单`),
+      ...(wo ? [step(woRows(key), `${when}：送人 / 报废的车，成本记成损失`)] : []),
       key ? step([...(m.fx ? [row("已实现汇兑损益", yuan(m.fx), "花掉或换掉的纽币")] : []),
         ...(m.fxHeld ? [row("未实现汇兑损益", yuan(m.fxHeld), "手上的纽币，每周一、四按 spot 重估")] : [])], `${when}的汇兑损益`)
         : step(fxRows, `已实现 ${yuan(t.fx)} + 未实现 ${yuan(t.fxHeld)}，每台车（先进先出）`),
@@ -127,8 +134,8 @@ export function statementsCard(st: Statements, lines: BookLine[], entries: Split
   };
   const fall: CardChart = {
     label: "利润表", unit: "¥", kind: "waterfall", name: "累计",
-    points: POINTS(t), labels: ["收入", "进货", "空运", "快递", "Trade Me", "毛利", "运营费用", "汇兑", "净利润"],
-    totals: [true, false, false, false, false, true, false, false, true],
+    points: POINTS(t), labels: ["收入", "进货", "空运", "快递", "Trade Me", "毛利", "运营费用", ...(wo ? ["存货减记"] : []), "汇兑", "净利润"],
+    totals: [true, false, false, false, false, true, false, ...(wo ? [false] : []), false, true],
     details: stepsFor(null, t),
     views: months.slice(0, 12).map((m) => ({ name: month(m.month), points: POINTS(m), details: stepsFor(m.month, m) })),
   };
