@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ImageResponse } from "next/og";
 import { loadStockReport } from "@/lib/books-server";
-import { STOCK_LABELS } from "@/lib/stock";
+import { STOCK_LABELS, isUnsold } from "@/lib/stock";
 import { isAuthenticated, pushTokenMatches } from "@/lib/session";
 
 // Stock as one fixed-layout PNG for WeChat (`dt stock card` saves it, the bot sends it). Same numbers as /stock.
@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
   }
   const s = await loadStockReport();
   const t = s.totals;
-  const unsold = s.items.filter((i) => i.status !== "Sold");
+  const unsold = s.items.filter(isUnsold);
   const rows = unsold.slice(0, MAX_ROWS);
   const flags = s.flags.map((f) => `${f.model}：${f.flag}`);
   const shownFlags = flags.slice(0, MAX_FLAGS);

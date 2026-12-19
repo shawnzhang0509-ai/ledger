@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getKvClient } from "@/lib/kv";
 import { Order, calculateGrossProfit, getPurchaseCostNzd, normalizeOrderInput } from "@/lib/data";
-import { STOCK_KEY, StockItem, cleanStockFields, nzDate, normalizeStock } from "@/lib/stock";
+import { STOCK_KEY, StockItem, cleanStockFields, isUnsold, nzDate, normalizeStock } from "@/lib/stock";
 import { pushTokenMatches } from "@/lib/session";
 
 // The team's WeChat bots (driftae-ops `dt stock …`, Bearer METRICS_PUSH_TOKEN) keep the stock here, with the
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
     return bad("Bad body");
   }
   const action = body.action ?? "";
-  if (!["add", "fill", "sell", "return"].includes(action)) return bad("Need action add|fill|sell|return");
+  if (!["add", "fill", "sell", "return", "writeoff"].includes(action)) return bad("Need action add|fill|sell|return|writeoff");
   const by = String(body.by ?? "bot").trim().slice(0, 40);
   const note = String(body.note ?? "").trim().slice(0, 300);
   const fields = cleanStockFields(body.fields || {});
@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
 
   if (action === "add") {
     if (!fields.model) return bad("Need fields.model");
-    if (fields.status === "Sold") return bad("A new car can't be Sold: add it, then `sell` it to a sale");
+    if (fields.status === "Sold" || fields.status === "WrittenOff") return bad("A new car can't be Sold or WrittenOff: add it, then `sell` / `writeoff` it");
     const item = normalizeStock({ location: "NZ", acquiredAt: nzDate(new Date()), ...fields, id: crypto.randomUUID(),
       notes: [stamp(by, "recorded"), note].filter(Boolean).join(" "), createdAt: now, updatedAt: now });
     stock.push(item);
@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
     for (const [k, v] of Object.entries(fields)) {
       if (k === "status" || k === "location") {
         // where the car is and whether it's listed are its state, not a recorded value; Sold only via sell/return
-        if (v === "Sold" || cur.status === "Sold") { if (v !== cur[k]) kept.push({ field: k, recorded: cur[k], offered: v }); }
+        if (v === "Sold" || v === "WrittenOff" || cur.status === "Sold" || cur.status === "WrittenOff") { if (v !== cur[k]) kept.push({ field: k, recorded: cur[k], offered: v }); }
         else if (v !== cur[k]) { (cur as Record<string, unknown>)[k] = v; filled.push(k); }
       } else if (empty(cur[k])) {
         (cur as Record<string, unknown>)[k] = v; filled.push(k);
@@ -78,6 +78,18 @@ export async function POST(request: NextRequest) {
       await kv.set(STOCK_KEY, stock);
     }
     return NextResponse.json({ id: cur.id, filled, kept_existing: kept, item: stock[at] });
+  }
+
+  if (action === "writeoff") {
+    // a car given away or scrapped: off the stock, its landed cost a loss in this month's 利润表 (报表 shows it as 存货减记)
+    if (at < 0) return bad("Need id");
+    const item = stock[at];
+    if (!isUnsold(item)) return bad("Already sold or written off", 409, { id: item.id, status: item.status });
+    if (!note) return bad("Need note: why (gift, scrapped…)");
+    stock[at] = normalizeStock({ ...item, status: "WrittenOff", soldAt: nzDate(new Date()), updatedAt: now,
+      notes: addNote(item.notes, stamp(by, `written off, loss $${item.landedCost}`), note) });
+    await kv.set(STOCK_KEY, stock);
+    return NextResponse.json({ id: item.id, loss_nzd: item.landedCost, item: stock[at] });
   }
 
   const orderId = String(body.orderId ?? "").trim().slice(0, 40);
@@ -94,7 +106,7 @@ export async function POST(request: NextRequest) {
   if (action === "sell") {
     if (at < 0) return bad("Need id");
     const item = stock[at];
-    if (item.status === "Sold") return bad("Already sold", 409, { id: item.id, orderId: item.orderId });
+    if (!isUnsold(item)) return bad("Already sold or written off", 409, { id: item.id, orderId: item.orderId });
     const other = stock.find((s) => s.orderId === orderId && s.status === "Sold");
     if (other) return bad("That sale already has a car from stock", 409, { id: other.id });
     const filled: string[] = [];
