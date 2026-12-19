@@ -12,7 +12,7 @@ const yuan = (n: number) => `${n < 0 ? "−" : ""}¥${Math.abs(n).toLocaleString
 const tone = (n: number) => (n < 0 ? "text-rose-600" : "");
 const ROWS: [keyof IncomeMonth, string, -1 | 1 | 0][] = [
   ["revenue", "营业收入（售价 + 运费）", 1], ["purchase", "进货", -1], ["air", "空运", -1], ["courier", "快递", -1],
-  ["fee", "Trade Me 费", -1], ["gp", "毛利", 0], ["opex", "运营费用", -1], ["fx", "已实现汇兑损益（换汇）", 1], ["fxHeld", "未实现汇兑损益（周一、四重估）", 1], ["net", "净利润", 0],
+  ["fee", "Trade Me 费", -1], ["gp", "毛利", 0], ["opex", "运营费用", -1], ["writeoff", "存货减记（送人 / 报废）", -1], ["fx", "已实现汇兑损益（换汇）", 1], ["fxHeld", "未实现汇兑损益（周一、四重估）", 1], ["net", "净利润", 0],
 ];
 
 export default function ReportPage() {
@@ -97,7 +97,8 @@ function ReportContent() {
                       const v = c[k] as number;
                       return (
                         <td key={c.month} className={`pr-4 text-right ${tone(sign === -1 ? -1 : v)}`}
-                          title={k === "opex" ? Object.entries(c.opexBy).map(([x, y]) => `${x} ${yuan(y)}`).join("、") : undefined}>
+                          title={k === "opex" ? Object.entries(c.opexBy).map(([x, y]) => `${x} ${yuan(y)}`).join("、")
+                            : k === "writeoff" ? s.writeoffs.filter((w) => c.month === "累计" || w.day.startsWith(c.month)).map((w) => `${w.label} ${yuan(w.cny)}`).join("、") : undefined}>
                           {v ? yuan(v) : "—"}
                         </td>
                       );

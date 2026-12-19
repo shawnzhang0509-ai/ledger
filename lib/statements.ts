@@ -12,6 +12,7 @@ export type IncomeMonth = {
   month: string; sales: number; open: number;        // sales with every cost in / still missing a cost (left out)
   revenue: number; purchase: number; air: number; courier: number; fee: number; gp: number;
   opex: number; opexBy: Record<string, number>; fx: number; net: number;
+  writeoff: number; // 存货减记: cars given away or scrapped, their cost a loss of the month they left (its own line, owner 12-19)
   fxHeld: number;   // 未实现汇兑损益: the NZD still held, re-valued at the spot rate twice a week (each Monday and Thursday,
                     // owner 2026-12-07: 汇率每周取两次 spot rate 就行了); each month the change since the last month's
 };
@@ -20,7 +21,9 @@ export type BsLine = { label: string; cny: number; nzd?: number; note?: string }
  *  汇兑损益 at the last re-valuation's spot; what was spent or changed has realised its 汇兑损益, at the rate all the
  *  spent NZD averaged. The rows add up to the 利润表's 已实现 and 未实现. */
 export type FxCar = { id: string; label: string; day: string; nzd: number; rate: number; held: number; realized: number; unrealized: number };
+export type WriteOff = { id: string; label: string; day: string; cny: number; nzd: number; why: string };
 export type Statements = {
+  writeoffs: WriteOff[];                              // each car written off, newest first
   asOf: string; rate: number; rateDay: string;        // the last re-valuation's spot rate (Mon / Thu), for everything still in NZD
   held: { nzd: number; fx: number };                  // the NZD not yet changed, and its 未实现汇兑损益 so far
   fxCars: { rows: FxCar[]; spentNzd: number; spentRate: number | null; other: { realized: number; unrealized: number } };
@@ -31,7 +34,7 @@ export type Statements = {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const yuanS = (n: number) => `${n < 0 ? "−" : ""}¥${Math.abs(n).toFixed(2)}`;
 const blank = (month: string): IncomeMonth => ({ month, sales: 0, open: 0, revenue: 0, purchase: 0, air: 0, courier: 0, fee: 0, gp: 0,
-  opex: 0, opexBy: {}, fx: 0, fxHeld: 0, net: 0 });
+  opex: 0, opexBy: {}, fx: 0, fxHeld: 0, net: 0, writeoff: 0 });
 
 export function statements(books: BooksReport, rows: SplitEntry[], split: SplitReport, rates: Rates, stock: StockItem[] = []): Statements | null {
   const view = cnyView(books.lines, books.months, rows, rates);
@@ -68,21 +71,25 @@ export function statements(books: BooksReport, rows: SplitEntry[], split: SplitR
     m.opex += v;
     m.opexBy[e.category!] = (m.opexBy[e.category!] ?? 0) + v;
   }
-  // 存货减记 (a car given away or scrapped): its cost is a loss in the month it left, shown under 运营费用 so every view carries it
+  // 存货减记 (a car given away or scrapped): its cost is a loss in the month it left, on its own line below 运营费用
+  // (owner 12-19: 报表里面也要单独体现这个)
+  const writeoffs: WriteOff[] = [];
   for (const i of stock) {
     if (i.status !== "WrittenOff") continue;
-    const m = at((i.soldAt || i.updatedAt || today).slice(0, 7)), v = carCny(i);
-    m.opex += v;
-    m.opexBy["存货减记"] = (m.opexBy["存货减记"] ?? 0) + v;
+    const day = (i.soldAt || i.updatedAt || today).slice(0, 10), v = carCny(i);
+    at(day.slice(0, 7)).writeoff += v;
+    const why = i.notes.match(/written off, loss \$[\d.]+\] (.*?)(?= \[bot |$)/)?.[1] ?? "";
+    writeoffs.push({ id: i.id, label: i.model || i.id, day, cny: r2(v), nzd: r2(i.landedCost), why });
   }
+  writeoffs.sort((a, b) => b.day.localeCompare(a.day));
   for (const v of view.months) if (v.fx) at(v.month).fx += v.fx;
   const total = blank("累计");
   const list = Array.from(months.values()).map((m) => {
     const out: IncomeMonth = { ...m, revenue: r2(m.revenue), purchase: r2(m.purchase), air: r2(m.air), courier: r2(m.courier), fee: r2(m.fee),
-      opex: r2(m.opex), fx: r2(m.fx), opexBy: Object.fromEntries(Object.entries(m.opexBy).map(([k, v]) => [k, r2(v)])), gp: 0, net: 0 };
+      opex: r2(m.opex), writeoff: r2(m.writeoff), fx: r2(m.fx), opexBy: Object.fromEntries(Object.entries(m.opexBy).map(([k, v]) => [k, r2(v)])), gp: 0, net: 0 };
     out.gp = r2(out.revenue - out.purchase - out.air - out.courier - out.fee);
-    out.net = r2(out.gp - out.opex + out.fx);
-    for (const k of ["sales", "open", "revenue", "purchase", "air", "courier", "fee", "gp", "opex", "fx", "net"] as const) total[k] = r2(total[k] + out[k]);
+    out.net = r2(out.gp - out.opex - out.writeoff + out.fx);
+    for (const k of ["sales", "open", "revenue", "purchase", "air", "courier", "fee", "gp", "opex", "writeoff", "fx", "net"] as const) total[k] = r2(total[k] + out[k]);
     for (const [k, v] of Object.entries(out.opexBy)) total.opexBy[k] = r2((total.opexBy[k] ?? 0) + v);
     return out;
   }).sort((a, b) => b.month.localeCompare(a.month));
@@ -229,6 +236,6 @@ export function statements(books: BooksReport, rows: SplitEntry[], split: SplitR
     ...(open.length ? [{ label: `🧾 没算清的 ${open.length} 单`, cny: openCny, note: "钱收到了，成本还没填齐；填齐就进利润表" }] : []),
     { label: "❓ 待核对", cny: r2(equityTotal - known), note: "重复记的、没记的都在这里；对得上就是 0" },
   ];
-  return { asOf: books.asOf, rate, rateDay, held: { nzd: r2(nzdCash), fx: unrealized }, fxCars, income: { months: list, total },
+  return { writeoffs, asOf: books.asOf, rate, rateDay, held: { nzd: r2(nzdCash), fx: unrealized }, fxCars, income: { months: list, total },
     balance: { assets, liabilities, equity, assetsTotal, liabilitiesTotal, equityTotal } };
 }

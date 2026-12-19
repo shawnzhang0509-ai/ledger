@@ -19,7 +19,9 @@ export function Waterfall({ m }: { m: IncomeMonth }) {
   const steps: Step[] = [
     { label: "收入", v: m.revenue, total: true, href: sales }, { label: "进货", v: -m.purchase, href: sales }, { label: "空运", v: -m.air, href: sales },
     { label: "快递", v: -m.courier, href: sales }, { label: "Trade Me", v: -m.fee, href: sales }, { label: "毛利", v: m.gp, total: true, href: sales },
-    { label: "运营费用", v: -m.opex, href: "/split" }, { label: "汇兑", v: m.fx + m.fxHeld, href: "/books#lines" },
+    { label: "运营费用", v: -m.opex, href: "/split" },
+    ...(m.writeoff ? [{ label: "存货减记", v: -m.writeoff, href: "/stock" }] : []),
+    { label: "汇兑", v: m.fx + m.fxHeld, href: "/books#lines" },
     { label: "净利润", v: m.net, total: true, href: "#income" },
   ];
   const W = 720, H = 260, top = 24, bottom = 40, colW = W / steps.length, barW = colW * 0.62;
@@ -31,7 +33,7 @@ export function Waterfall({ m }: { m: IncomeMonth }) {
   });
   const hi = Math.max(1, ...bars.map((b) => Math.max(b.from, b.to))), lo = Math.min(0, ...bars.map((b) => Math.min(b.from, b.to)));
   const y = (v: number) => top + ((hi - v) / (hi - lo)) * (H - top - bottom);
-  if (!m.revenue && !m.opex) return <p className="text-sm text-slate-500 py-8 text-center">这个时期还没有算清的单和费用</p>;
+  if (!m.revenue && !m.opex && !m.writeoff) return <p className="text-sm text-slate-500 py-8 text-center">这个时期还没有算清的单和费用</p>;
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label="利润瀑布图">
       <line x1={0} x2={W} y1={y(0)} y2={y(0)} stroke={C.grid} />
