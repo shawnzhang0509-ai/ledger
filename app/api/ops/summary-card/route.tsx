@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ImageResponse } from "next/og";
 import { getKvClient } from "@/lib/kv";
 import { loadBooks, loadStockReport } from "@/lib/books-server";
-import { loadMarketReport } from "@/lib/market-server";
+import { loadMarketReport, nzdPerCny } from "@/lib/market-server";
 import { isAuthenticated, pushTokenMatches } from "@/lib/session";
 
 // 总览 (owner 2026-11-07: 一个图解决一个问题，总览就是整体的利润情况): ?part=business is one thing, the profit of all time from
@@ -204,18 +204,36 @@ export async function GET(request: NextRequest) {
     // 在售 in brain (owner 2026-12-16: 图片这个也没有啊…预估毛利…可以按照不同的排名 收藏 和历史销量): every live car on its
     // own row with its photo and 预估毛利, three ways round — most watched, best search position, most sold before; the
     // cars still without 进货价 behind 「还缺」, each opening 商品与价格 at that car (a range can go in there)
-    type Act = { ref: string; buttons: { key: string; label: string; confirm?: string }[] };
+    type Act = { ref: string; buttons: { key: string; label: string; confirm?: string; options?: { value: string; label: string }[] }[] };
     type BrainRow = { label: string; value?: string; sub?: string; image?: string; link?: string; flag?: boolean; act?: Act };
     const cut = (t: string | null | undefined, n: number) => (t ?? "").slice(0, n);
     const brainRow = (label: string, value?: string | null, image?: string | null, sub?: string | null, link?: string, flag?: boolean): BrainRow => ({
       label: cut(label, 60) || "—", ...(value ? { value: cut(value, 20) } : {}), ...(sub ? { sub: cut(sub, 60) } : {}),
       ...(image && image.startsWith("https://") && image.length <= 300 ? { image } : {}), ...(link ? { link } : {}), ...(flag ? { flag } : {}) });
+    const rate = await nzdPerCny().catch(() => null);   // NZ$ per ¥1, for the 进货价 ranges
     const live = (tm?.watch_top ?? []).map((b) => ({ b, est: estimate(b.product, b.price, b.title), sold: (b.product ? priceOf.get(b.product)?.sold : null) ?? 0 }));
     // a tap on a car: 到期不再上 / 恢复, or 现在下架 (an approval, Trade Me's fee) — brain rows' act; dt does it (owner
     // 2026-12-17: 是不是在这里可以点击下次下架，这个车以后就不再上了)
-    const carAct = (b: (typeof live)[number]["b"]): Act | undefined => b.listing_id ? { ref: String(b.listing_id), buttons: [
-      b.no_relist ? { key: "relist_ok", label: "↩️ 恢复自动上" } : { key: "no_relist", label: "🚫 到期不再上" },
-      { key: "withdraw", label: "⬇️ 现在下架", confirm: "现在从 Trade Me 撤下（可能有下架费），会发审批卡，确定？" }] } : undefined;
+    // and (owner 2026-12-22: 成本区间直接在这里可以帮人选择，利润推演和改价也可以在这里): 💰 进货价 for a car without one, as
+    // ¥50 ranges up to the most it may cost without losing money (at the 预估毛利's fee and freight, today's rate);
+    // 🧮 利润预演 (dt's sum, in the room); 🏷 改价 ± a few dollars (dt sends an approval card)
+    const cnyRanges = (b: (typeof live)[number]["b"]) => {
+      const price = b.price ?? (b.product ? priceOf.get(b.product)?.our_price : null);
+      if (price == null || !rate) return [];
+      const top = Math.floor((price * (1 - feePct) - freightFor(b.title)) / rate / 50) * 50;
+      return Array.from({ length: 6 }, (_, i) => top - 300 + i * 50).filter((lo) => lo >= 50)
+        .map((lo) => ({ value: `${lo}-${lo + 50}`, label: `¥${lo}–${lo + 50}` }));
+    };
+    const carAct = (b: (typeof live)[number]["b"]): Act | undefined => {
+      if (!b.listing_id) return undefined;
+      const ranges = b.product && goodsCost(b.product, b.title) == null ? cnyRanges(b) : [];
+      return { ref: String(b.listing_id), buttons: [
+        ...(ranges.length >= 2 ? [{ key: "cost", label: "💰 进货价", options: ranges }] : []),
+        ...(b.product ? [{ key: "profit", label: "🧮 利润预演" },
+          { key: "reprice", label: "🏷 改价", options: [-20, -10, 10, 20].map((d) => ({ value: String(d), label: `${d < 0 ? "−" : "+"}$${Math.abs(d)}` })) }] : []),
+        b.no_relist ? { key: "relist_ok", label: "↩️ 恢复自动上" } : { key: "no_relist", label: "🚫 到期不再上" },
+        { key: "withdraw", label: "⬇️ 现在下架", confirm: "现在从 Trade Me 撤下（可能有下架费），会发审批卡，确定？" }] };
+    };
     const carRow = ({ b, est, sold }: (typeof live)[number]) => ({ ...brainRow(carName(b),
       `♥${b.watchers} · ${est == null ? "成本缺" : `毛利≈${money0(est)}`}`, b.photo,
       [b.no_relist ? "🚫 到期不再上" : null, b.rank ? `排名 #${b.rank}` : "搜不到", sold ? `卖过 ${sold} 台` : null, `浏览 ${b.views}`, b.price != null ? `售价 ${money0(b.price)}` : null]
