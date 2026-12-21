@@ -49,6 +49,16 @@ export type MarketReport = {
   radar: RadarLine[];
   demand: Demand | null;
   freight_est_nzd: number;
+  title_costs?: Record<string, TitleCost>;   // by titleKey(): 进货价 of live cars that aren't in the catalogue
+};
+
+// A live Trade Me car that matches no catalogue product (19 of 87 on 2026-12-22) still gets its 进货价, kept in
+// catalog_costs under its title: the listing id changes at every relist, the title doesn't. driftae-ops
+// (tools/dtlib/cli.py, _title_key) makes the same key.
+export type TitleCost = { cost_cny: number; cost_range: [number, number] | null };   // cost_cny: a range's high end
+export const titleKey = (title?: string | null) => {
+  const words = (title ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return words ? `t-${words}`.slice(0, 120) : null;
 };
 
 export const REF_LABELS: Record<RefRow["status"], string> = { confirmed: "已确认", candidate: "待核对", unknown: "未知" };

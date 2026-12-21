@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ImageResponse } from "next/og";
 import { getKvClient } from "@/lib/kv";
 import { loadBooks, loadStockReport } from "@/lib/books-server";
+import { titleKey } from "@/lib/market";
 import { loadMarketReport, nzdPerCny } from "@/lib/market-server";
 import { isAuthenticated, pushTokenMatches } from "@/lib/session";
 
@@ -115,9 +116,15 @@ export async function GET(request: NextRequest) {
       });
     return hit ? hit.purchase : null;
   };
+  // a 进货价 entered on a live car the catalogue doesn't have (💰 on its row) is kept by its title
+  const rate = part === "cars" ? await nzdPerCny() : null;   // NZ$ per ¥1
+  const titleCost = (title?: string | null) => {
+    const c = market?.title_costs?.[titleKey(title) ?? ""];
+    return c && rate ? Math.round(c.cost_cny * rate) : null;
+  };
   const goodsCost = (product?: string | null, title?: string | null) => {
     const p = product ? priceOf.get(product) : undefined;
-    return p?.goods_cost_nzd ?? soldCost(title ?? p?.name);
+    return p?.goods_cost_nzd ?? titleCost(title) ?? soldCost(title ?? p?.name);
   };
   const estimate = (product?: string | null, listed?: number | null, title?: string | null) => {
     const p = product ? priceOf.get(product) : undefined;
@@ -210,13 +217,13 @@ export async function GET(request: NextRequest) {
     const brainRow = (label: string, value?: string | null, image?: string | null, sub?: string | null, link?: string, flag?: boolean): BrainRow => ({
       label: cut(label, 60) || "—", ...(value ? { value: cut(value, 20) } : {}), ...(sub ? { sub: cut(sub, 60) } : {}),
       ...(image && image.startsWith("https://") && image.length <= 300 ? { image } : {}), ...(link ? { link } : {}), ...(flag ? { flag } : {}) });
-    const rate = await nzdPerCny().catch(() => null);   // NZ$ per ¥1, for the 进货价 ranges
     const live = (tm?.watch_top ?? []).map((b) => ({ b, est: estimate(b.product, b.price, b.title), sold: (b.product ? priceOf.get(b.product)?.sold : null) ?? 0 }));
     // a tap on a car: 到期不再上 / 恢复, or 现在下架 (an approval, Trade Me's fee) — brain rows' act; dt does it (owner
     // 2026-12-17: 是不是在这里可以点击下次下架，这个车以后就不再上了)
     // and (owner 2026-12-22: 成本区间直接在这里可以帮人选择，利润推演和改价也可以在这里): 💰 进货价 for a car without one, as
     // ¥50 ranges up to the most it may cost without losing money (at the 预估毛利's fee and freight, today's rate);
-    // 🧮 利润预演 (dt's sum, in the room); 🏷 改价 ± a few dollars (dt sends an approval card)
+    // 🧮 利润预演 (dt's sum, in the room); 🏷 改价 ± a few dollars (dt sends an approval card). Every car has them, in
+    // the catalogue or not (owner 2026-12-22: 这儿还是没改啊, on a car that isn't); dt takes the listing's own title and price
     const cnyRanges = (b: (typeof live)[number]["b"]) => {
       const price = b.price ?? (b.product ? priceOf.get(b.product)?.our_price : null);
       if (price == null || !rate) return [];
@@ -226,11 +233,11 @@ export async function GET(request: NextRequest) {
     };
     const carAct = (b: (typeof live)[number]["b"]): Act | undefined => {
       if (!b.listing_id) return undefined;
-      const ranges = b.product && goodsCost(b.product, b.title) == null ? cnyRanges(b) : [];
+      const ranges = goodsCost(b.product, b.title) == null ? cnyRanges(b) : [];
       return { ref: String(b.listing_id), buttons: [
         ...(ranges.length >= 2 ? [{ key: "cost", label: "💰 进货价", options: ranges }] : []),
-        ...(b.product ? [{ key: "profit", label: "🧮 利润预演" },
-          { key: "reprice", label: "🏷 改价", options: [-20, -10, 10, 20].map((d) => ({ value: String(d), label: `${d < 0 ? "−" : "+"}$${Math.abs(d)}` })) }] : []),
+        { key: "profit", label: "🧮 利润预演" },
+        { key: "reprice", label: "🏷 改价", options: [-20, -10, 10, 20].map((d) => ({ value: String(d), label: `${d < 0 ? "−" : "+"}$${Math.abs(d)}` })) },
         b.no_relist ? { key: "relist_ok", label: "↩️ 恢复自动上" } : { key: "no_relist", label: "🚫 到期不再上" },
         { key: "withdraw", label: "⬇️ 现在下架", confirm: "现在从 Trade Me 撤下（可能有下架费），会发审批卡，确定？" }] };
     };

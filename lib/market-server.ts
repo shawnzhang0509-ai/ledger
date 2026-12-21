@@ -1,7 +1,7 @@
 import { getKvClient } from "@/lib/kv";
 import { catalogData } from "@/lib/db";
 import { loadMarketRows } from "@/lib/market-db";
-import { DEMAND_KEY, Demand, OurPrice, Product, marketReport } from "@/lib/market";
+import { DEMAND_KEY, Demand, MarketReport, OurPrice, Product, TitleCost, marketReport } from "@/lib/market";
 
 // Everything marketReport() needs, loaded once per request.
 export async function nzdPerCny(): Promise<number | null> {
@@ -55,7 +55,7 @@ export async function loadProducts(): Promise<Product[]> {
   return ((await res.json()).products ?? []) as Product[];
 }
 
-export async function loadMarketReport() {
+export async function loadMarketReport(): Promise<MarketReport> {
   const [products, cat, rows, demand, cny] = await Promise.all([
     loadProducts(), catalogData(), loadMarketRows(), getKvClient().get<Demand>(DEMAND_KEY), nzdPerCny(),
   ]);
@@ -70,5 +70,8 @@ export async function loadMarketReport() {
     costs[c.product_id] = Number(c.cost_cny_max ?? c.cost_cny);
     if (c.cost_cny_max != null) costRanges[c.product_id] = [Number(c.cost_cny), Number(c.cost_cny_max)];
   }
-  return marketReport({ products, ours, ...rows, demand: demand ?? null, nzdPerCny: cny, costs, costRanges });
+  const known = new Set(products.map((p) => p.id));
+  const title_costs: Record<string, TitleCost> = Object.fromEntries(Object.keys(costs).filter((id) => id.startsWith("t-") && !known.has(id))
+    .map((id) => [id, { cost_cny: costs[id], cost_range: costRanges[id] ?? null }]));
+  return { ...marketReport({ products, ours, ...rows, demand: demand ?? null, nzdPerCny: cny, costs, costRanges }), title_costs };
 }
