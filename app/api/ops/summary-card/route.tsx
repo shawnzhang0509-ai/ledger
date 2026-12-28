@@ -239,7 +239,9 @@ export async function GET(request: NextRequest) {
         { key: "profit", label: "🧮 利润预演" },
         { key: "reprice", label: "🏷 改价", options: [-20, -10, 10, 20].map((d) => ({ value: String(d), label: `${d < 0 ? "−" : "+"}$${Math.abs(d)}` })) },
         b.no_relist ? { key: "relist_ok", label: "↩️ 恢复自动上" } : { key: "no_relist", label: "🚫 到期不再上" },
-        { key: "withdraw", label: "⬇️ 现在下架", confirm: "现在从 Trade Me 撤下（可能有下架费），会发审批卡，确定？" }] };
+        // owner 12-29: 下架要选原因 — didn't sell → the site keeps it; no stock → off the site too
+        { key: "withdraw_slow", label: "📉 下架·卖得不好", confirm: "从 Trade Me 撤下（可能有下架费），网站继续卖。会发审批卡，确定？" },
+        { key: "withdraw_nostock", label: "📦 下架·没货了", confirm: "从 Trade Me 撤下（可能有下架费），网站也下。会发审批卡，确定？" }] };
     };
     const carRow = ({ b, est, sold }: (typeof live)[number]) => ({ ...brainRow(carName(b),
       `♥${b.watchers} · ${est == null ? "成本缺" : `毛利≈${money0(est)}`}`, b.photo,

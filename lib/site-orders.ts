@@ -9,6 +9,14 @@ import { getKvClient } from "@/lib/kv";
 export const SITE_DISCOUNT = 6;                     // NZ$ under the Trade Me price
 export const BANK = { name: "Proton Tech Limited", account: "06-0301-0680791-00" } as const;
 export const SITE_ORDERS_KEY = "diecast:site-orders";
+// Off the site (owner 2026-12-29: Trade Me 下架 because it didn't sell → the site keeps it; because we can't get it
+// any more → off the site too). {product id: why, when, who}; dt site off / on, and dt trademe withdraw --why no_stock.
+export const SITE_OFF_KEY = "diecast:site-off";
+export type SiteOff = Record<string, { why: string; at: string; by: string }>;
+
+export async function loadSiteOff(): Promise<SiteOff> {
+  return ((await getKvClient().get<SiteOff>(SITE_OFF_KEY)) || {});
+}
 
 /** Courier rates, the same as on our Trade Me listings and the site (diecast src/config/shipping.ts): change together. */
 export const SHIPPING_ZONES: Record<string, { label: string; price: number }> = {
