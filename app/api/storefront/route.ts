@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { unstable_noStore as noStore } from "next/cache";
 import { catalogData } from "@/lib/db";
+import { SITE_DISCOUNT, sitePrice } from "@/lib/site-orders";
 
 // Public, read-only feed for www.driftae.com: per product only the shop price and the live Trade Me listing id.
-// Price = the team's /catalog price, else the live Trade Me price. No names, orders or anything about customers.
+// Price = the team's /catalog price, else the live Trade Me price; sitePrice = what the site sells it for (SITE_DISCOUNT
+// less: no Trade Me success fee, owner 2026-12-28). No names, orders or anything about customers.
 // The server refreshes listing ids every 30 minutes (dt catalog sync → /api/catalog/status), so relists and price
 // changes reach the site without a deploy.
 // 2026-11-15: without this Next 14 served the 2026-11-08 answer for a week (every buy link pointed at an ended listing)
@@ -23,7 +25,7 @@ export async function GET(request: NextRequest) {
   noStore();
   try {
     const { prices, status } = await catalogData();
-    const out: Record<string, { price?: number; listingId?: string }> = {};
+    const out: Record<string, { price?: number; sitePrice?: number; listingId?: string }> = {};
     for (const s of status) {
       if (LIVE.has(s.state) && s.listing_id) {
         out[s.product_id] = { listingId: String(s.listing_id), ...(s.tm_price ? { price: Number(s.tm_price) } : {}) };
@@ -32,8 +34,9 @@ export async function GET(request: NextRequest) {
     for (const p of prices) {
       if (p.price != null) out[p.product_id] = { ...out[p.product_id], price: Number(p.price) };
     }
+    for (const v of Object.values(out)) if (v.price && v.listingId) v.sitePrice = sitePrice(v.price);   // buyable here only while live
     const updated = status.reduce((m, s) => (s.at > m ? s.at : m), "");
-    return NextResponse.json({ updated, products: out }, {
+    return NextResponse.json({ updated, discount: SITE_DISCOUNT, products: out }, {
       headers: { ...cors(request), "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" },
     });
   } catch {
