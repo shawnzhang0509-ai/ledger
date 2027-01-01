@@ -21,12 +21,15 @@ type Snap = {
   order_photos?: Record<string, string | null>;   // `dt dashboard`: each sale's car photo, by order id
   ads?: { ad: string; window: string; status: string; spend: number; conversations: number; impressions: number }[];
   tm_summary?: {
+    video_usual?: number | null;   // what one of our videos usually gets (median plays)
     live: number; new_views: number; new_watchers: number; top_watched: Brief[];
     new: (CarRef & { title: string; days_live: number; views: number; watchers: number })[];
     slow: (CarRef & { title: string; days_on_trademe: number; views: number })[]; ending_7d_no_watchers: number;
     // from `trademe stats` (listings.json): live listings with the most watchers, and 7-day views/watchers per car family
     watch_top?: (CarRef & { title: string; price?: number | null; views: number; watchers: number; watch_rate_pct: number | null;
-      listing_id?: number; rank?: number | null; rank_q?: string | null; no_relist?: boolean })[];   // rank: its best Trade Me search position today, for the word rank_q
+      listing_id?: number; rank?: number | null; rank_q?: string | null; no_relist?: boolean;
+      // its videos of the last 90 days that went out, newest first, with the plays Meta gives (null: no answer)
+      videos?: { day: string; views: { facebook?: number | null; instagram?: number | null }; watch?: string | null; image?: string | null }[] })[];   // rank: its best Trade Me search position today, for the word rank_q
     families?: { label: string; listings: number; new_views: number; new_watchers: number; watch_rate_pct: number | null }[];
   };
 };
@@ -212,7 +215,8 @@ export async function GET(request: NextRequest) {
     // own row with its photo and 预估毛利, three ways round — most watched, best search position, most sold before; the
     // cars still without 进货价 behind 「还缺」, each opening 商品与价格 at that car (a range can go in there)
     type Act = { ref: string; buttons: { key: string; label: string; confirm?: string; options?: { value: string; label: string }[] }[] };
-    type BrainRow = { label: string; value?: string; sub?: string; image?: string; link?: string; flag?: boolean; act?: Act };
+    type BrainRow = { label: string; value?: string; sub?: string; image?: string; link?: string; flag?: boolean; act?: Act; more?: More };
+    type More = { note?: string; bars: { label: string; value: number; of: number; text?: string }[]; items: { label: string; value?: string; sub?: string; image?: string; link?: string }[] };
     const cut = (t: string | null | undefined, n: number) => (t ?? "").slice(0, n);
     const brainRow = (label: string, value?: string | null, image?: string | null, sub?: string | null, link?: string, flag?: boolean): BrainRow => ({
       label: cut(label, 60) || "—", ...(value ? { value: cut(value, 20) } : {}), ...(sub ? { sub: cut(sub, 60) } : {}),
@@ -243,6 +247,45 @@ export async function GET(request: NextRequest) {
         { key: "withdraw_slow", label: "📉 下架·卖得不好", confirm: "从 Trade Me 撤下（可能有下架费），网站继续卖。会发审批卡，确定？" },
         { key: "withdraw_nostock", label: "📦 下架·没货了", confirm: "从 Trade Me 撤下（可能有下架费），网站也下。会发审批卡，确定？" }] };
     };
+    // a tap on a car also shows how it does (owner 2027-01-02: 在售的时候就可以看 Trade Me 的关注，也可以看他帖子里面的播放量):
+    // plays, looks, watchers and sales as bars against the best live car, a sentence on what to do, and each video
+    type Car = (typeof live)[number];
+    const videoPlays = (v: NonNullable<Car["b"]["videos"]>[number]) => {
+      const got = Object.values(v.views).filter((n): n is number => n != null);
+      return got.length ? got.reduce((a, n) => a + n, 0) : null;
+    };
+    const playsOf = (b: Car["b"]) => (b.videos ?? []).reduce((a, v) => a + (videoPlays(v) ?? 0), 0);
+    const best = (f: (c: Car) => number) => Math.max(1, ...live.map(f));
+    const top = { plays: best((c) => playsOf(c.b)), views: best((c) => c.b.views), watchers: best((c) => c.b.watchers), sold: best((c) => c.sold) };
+    const usual = tm?.video_usual ?? null;
+    // small numbers: a video wins at 5× the usual, a car is wanted at 3 watchers, nothing is given up before 3 videos
+    const carNote = (b: Car["b"]) => {
+      const vs = (b.videos ?? []).map(videoPlays).filter((n): n is number => n != null);
+      const won = !!usual && vs.some((n) => n >= 5 * usual), wanted = b.watchers >= 3;
+      // Trade Me counts a relisted car from 0 again: few looks yet says nothing about the car
+      if (won) return wanted ? "🔥 视频有人看，车也有人要：多推" : b.views < 10 ? "🎬 视频有人看；Trade Me 浏览还少，先等等" : "🎬 视频有人看，关注的人少：看看价格";
+      if (!b.videos?.length) return wanted ? "👀 有人关注，还没发过视频：可以做一条" : "⏳ 还没发过视频，看不出来";
+      if (wanted) return vs.length ? "🔧 有人关注，视频播放一般：换个开头再发" : "⏳ 有人关注，视频的播放数还没读到";
+      return vs.length >= 3 && b.views >= 10 ? `💤 发了 ${vs.length} 条播放和关注都少：先别推` : `⏳ 还看不出来（才发 ${b.videos.length} 条视频）`;
+    };
+    const carMore = ({ b, sold }: Car): More => {
+      const vs = b.videos ?? [], most = Math.max(0, ...vs.map((v) => videoPlays(v) ?? 0));
+      const times = usual && most ? most / usual : null;
+      return {
+        note: carNote(b),
+        bars: [
+          { label: "▶️ 视频播放", value: playsOf(b), of: top.plays, ...(times ? { text: `最好一条是平时 ${times >= 10 ? Math.round(times) : times.toFixed(1)} 倍` } : {}) },
+          { label: "👀 Trade Me 浏览", value: b.views, of: top.views },
+          { label: "♥ Trade Me 关注", value: b.watchers, of: top.watchers },
+          { label: "💰 卖过", value: sold, of: top.sold, text: "台" }],
+        items: vs.map((v) => {
+          const n = videoPlays(v), each = (name: string, x?: number | null) => (x === undefined ? null : `${name} ${x ?? "没读到"}`);
+          return { label: `🎬 ${Number(v.day.slice(5, 7))}月${Number(v.day.slice(8, 10))}日的视频`, value: n == null ? "没读到" : `${n} 次`,
+            sub: cut([each("Facebook", v.views.facebook), each("Instagram", v.views.instagram)].filter(Boolean).join(" · "), 60),
+            ...(v.image?.startsWith("https://") && v.image.length <= 300 ? { image: v.image } : {}), ...(v.watch ? { link: v.watch } : {}) };
+        }),
+      };
+    };
     const carRow = ({ b, est, sold }: (typeof live)[number]) => ({ ...brainRow(carName(b),
       `♥${b.watchers} · ${est == null ? "成本缺" : `毛利≈${money0(est)}`}`, b.photo,
       [b.no_relist ? "🚫 到期不再上" : null, b.rank ? `排名 #${b.rank}` : "搜不到", sold ? `卖过 ${sold} 台` : null, `浏览 ${b.views}`, b.price != null ? `售价 ${money0(b.price)}` : null]
@@ -250,6 +293,7 @@ export async function GET(request: NextRequest) {
     const sorts: [string, (a: (typeof live)[number], b: (typeof live)[number]) => number][] = [
       ["按关注", (x, y) => y.b.watchers - x.b.watchers || y.b.views - x.b.views],
       ["按搜索排名", (x, y) => (x.b.rank ?? 9999) - (y.b.rank ?? 9999) || y.b.watchers - x.b.watchers],
+      ["按播放量", (x, y) => playsOf(y.b) - playsOf(x.b) || y.b.watchers - x.b.watchers],
       ["按历史销量", (x, y) => y.sold - x.sold || y.b.watchers - x.b.watchers],
     ];
     const missingRows = noCost.slice(0, 30).map((p) => brainRow(p.name, "填进货价", p.image, "点开去商品与价格，可以填一个区间",
@@ -263,8 +307,11 @@ export async function GET(request: NextRequest) {
       // one list, the orders as chips the reader taps (brain lists.views; owner 2026-12-16: 按关注 按销量排…我自己点)
       ? [(() => {
           const note = cut(`毛利≈ 售价 − Trade Me 费 ${Math.round(feePct * 100)}% − 进货 − 空运 $65（1:12 $100）${live.length > 100 ? "；列前 100 台" : ""}`, 80);
-          const [first, ...rest] = sorts.map(([name, by]) => ({ name: cut(name, 12), note, rows: [...live].sort(by).slice(0, 100).map(carRow) }));   // every car (brain lists ≤ 100; owner 2026-12-17: 显示全部的车)
-          return { label: cut(`在售 ${live.length} 台`, 30), ...first, views: rest };
+          const [first, ...rest] = sorts.map(([name, by]) => ({ name: cut(name, 12), note, rows: [...live].sort(by).slice(0, 100)
+            .map((c) => (name === "按播放量" ? { ...carRow(c), value: `▶️ ${playsOf(c.b)}` } : carRow(c))) }));   // every car (brain lists ≤ 100; owner 2026-12-17: 显示全部的车)
+          return { label: cut(`在售 ${live.length} 台`, 30), ...first,
+            // `more` once, on the first order's rows (brain finds it for the others by act.ref)
+            rows: first.rows.map((r, i) => ({ ...r, more: carMore([...live].sort(sorts[0][1])[i]) })), views: rest };
         })()]
       : blocks.map((b) => ({
           label: cut(b.title, 30),
